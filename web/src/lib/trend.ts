@@ -75,6 +75,11 @@ const MEANINGS: Record<string, Meaning> = {
     down: "물가 둔화 기대 → 금리 인하 여지 확대. 너무 빠른 하락은 경기 둔화 신호",
     threshold: { abs: 0.1 },
   },
+  "FRED:CPIAUCSL": {
+    up: "전체 물가 재상승(에너지·식품 포함) → 실질소득 압박, 금리 인하 기대 후퇴. Core보다 크게 오르면 유가 영향",
+    down: "전체 물가 둔화 → 소비 여력 개선, 금리 인하 기대 강화. Core보다 크게 내리면 유가 하락 영향",
+    threshold: { abs: 0.2 },
+  },
   "FRED:CPILFESL": {
     up: "기조 물가 재가속 → 연준 긴축 장기화 우려, 금리 상승 압력",
     down: "기조 물가 둔화 → 금리 인하 명분 강화, 주식·채권에 우호적",
