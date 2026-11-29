@@ -113,6 +113,44 @@ function dateLabel(seriesId: string, date?: string): string | undefined {
   return `${label} · 다음 발표 ${next.getUTCMonth() + 1}/${next.getUTCDate()}`;
 }
 
+// 실제 값 + (있으면) 발표 전 시장 예상치 점선. 예상치만 있는 다음 달(미발표)도 x축에 넣음
+function chartData(s: MacroRow) {
+  if (!s.expected?.length) return { labels: s.history.map((h) => h.date), series: [{ name: s.name, color: "var(--series-1)", values: s.history.map((h) => h.value) }] };
+  const start = s.history[0]?.date ?? "";
+  const actual = new Map(s.history.map((h) => [h.date, h.value]));
+  const exp = new Map(s.expected.filter((e) => e.date >= start).map((e) => [e.date, e.value]));
+  const labels = [...new Set([...actual.keys(), ...exp.keys()])].sort();
+  return {
+    labels,
+    series: [
+      { name: "실제", color: "var(--series-1)", values: labels.map((d) => actual.get(d) ?? null) },
+      { name: "시장 예상치", color: "var(--series-2)", values: labels.map((d) => exp.get(d) ?? null), dashed: true, dots: true },
+    ],
+  };
+}
+
+// 최근 발표 달의 예상 대비 결과, 다음 발표 예상치
+function ExpectedLine({ row }: { row: MacroRow }) {
+  const last = row.history.at(-1);
+  const expLast = row.expected?.find((e) => e.date === last?.date);
+  const next = row.expected?.filter((e) => !last || e.date > last.date).at(-1);
+  const diff = last && expLast ? Math.round((last.value - expLast.value) * 10) / 10 : null;
+  if (!expLast && !next) return null;
+  return (
+    <div className="-mt-1 mb-2 flex flex-wrap gap-x-3 text-xs text-zinc-500">
+      {expLast && last && (
+        <span>
+          예상 {num(expLast.value, 1)} →{" "}
+          <span className={diff! > 0 ? "text-[var(--series-2)]" : diff! < 0 ? "text-[var(--series-1)]" : ""}>
+            {diff === 0 ? "예상 부합" : `예상보다 ${diff! > 0 ? "높음" : "낮음"} (${diff! > 0 ? "+" : ""}${num(diff, 1)}%p)`}
+          </span>
+        </span>
+      )}
+      {next && <span>다음 발표({Number(next.date.slice(5, 7))}월분) 예상 {num(next.value, 1)}</span>}
+    </div>
+  );
+}
+
 // 투자 지표: 지표마다 축이 있는 큰 선 그래프, 2열 배치
 export function MacroGrid({ rows }: { rows: MacroRow[] }) {
   if (rows.length === 0) return <Empty>수집된 지표가 없음. 수집기를 한 번 실행하면 표시됨.</Empty>;
@@ -141,9 +179,9 @@ export function MacroGrid({ rows }: { rows: MacroRow[] }) {
                 </span>
               )}
             </div>
+            {s.expected && <ExpectedLine row={s} />}
             <LineChart
-              labels={s.history.map((h) => h.date)}
-              series={[{ name: s.name, color: "var(--series-1)", values: s.history.map((h) => h.value) }]}
+              {...chartData(s)}
               height={240}
               decimals={2}
               domain={isFearGreed(s.series_id) ? [0, 100] : undefined}

@@ -26,9 +26,12 @@ def check() -> None:
     dates = [d["date"] for d in r.json().get("release_dates", [])]
     print("CPI 발표일", len(dates), dates[:3], dates[-4:])
     nasdaq = {"Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
-    for d in [dates[0], dates[len(dates) // 2], *dates[-3:]]:
+    import datetime as dt
+    for d0 in [dates[0], dates[len(dates) // 2], *dates[-4:-1]]:
+      for off in (0, 1):
+        d = (dt.date.fromisoformat(d0) + dt.timedelta(days=off)).isoformat()
         rr = requests.get(f"https://api.nasdaq.com/api/calendar/economicevents?date={d}", headers={**UA, **nasdaq}, timeout=30)
         rows = ((rr.json().get("data") or {}).get("rows")) or []
-        print(d, rr.status_code, len(rows), sorted({x.get("country") for x in rows}))
-        us = [x for x in rows if "nited" in str(x.get("country")) and "Kingdom" not in str(x.get("country")) or "US" == x.get("country")]
+        print(d0, d, rr.status_code, len(rows))
+        us = [x for x in rows if x.get("country") == "United States" and ("CPI" in x["eventName"] or "Price" in x["eventName"] or "nflation" in x["eventName"])]
         print([(x["gmt"], x["eventName"], x["actual"], x["consensus"], x["previous"]) for x in us])
