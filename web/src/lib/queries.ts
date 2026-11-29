@@ -103,7 +103,8 @@ export async function getFx(): Promise<MacroObservation | undefined> {
   return saved[0];
 }
 
-export type MacroRow = MacroSeries & { history: MacroObservation[] };
+// expected: 발표 전 시장 예상치(CPI·Core CPI만, CONS:{FRED id}). 차트에 점선으로 겹침
+export type MacroRow = MacroSeries & { history: MacroObservation[]; expected?: MacroObservation[] };
 
 // 화면 표시 순서 (없는 지표는 뒤로)
 const MACRO_ORDER = [
@@ -187,7 +188,18 @@ export async function getMacro(days = 365 * 3): Promise<MacroRow[]> {
       );
       return { ...s, history };
     }),
-  );
+  ).then(attachExpected);
+}
+
+// CONS:CPIAUCSL 같은 예상치 시리즈는 따로 카드로 그리지 않고 실제 지표(FRED:CPIAUCSL)에 붙임
+function attachExpected(rows: MacroRow[]): MacroRow[] {
+  const cons = new Map(rows.filter((r) => r.series_id.startsWith("CONS:")).map((r) => [r.series_id.slice(5), r.history]));
+  return rows
+    .filter((r) => !r.series_id.startsWith("CONS:"))
+    .map((r) => {
+      const expected = cons.get(r.series_id.replace(/^FRED:/, ""));
+      return expected ? { ...r, expected } : r;
+    });
 }
 
 // 4대 지수 MDD는 장기(20년)로 봄. 3년 이전은 주별 값만 저장돼 있음

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export type ChartSeries = { name: string; color: string; values: (number | null)[] };
+export type ChartSeries = { name: string; color: string; values: (number | null)[]; dashed?: boolean; dots?: boolean };
 
 type Props = {
   labels: string[];
@@ -77,7 +77,11 @@ export function LineChart({ labels, series, height = 200, decimals = 1, domain, 
         <div className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
           {series.map((s) => (
             <span key={s.name} className="flex items-center gap-1.5">
-              <span className="inline-block h-0.5 w-4 rounded" style={{ background: s.color }} />
+              {s.dashed ? (
+                <span className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: s.color }} />
+              ) : (
+                <span className="inline-block h-0.5 w-4 rounded" style={{ background: s.color }} />
+              )}
               {s.name}
             </span>
           ))}
@@ -108,7 +112,19 @@ export function LineChart({ labels, series, height = 200, decimals = 1, domain, 
             </text>
           ))}
           {series.map((s) => (
-            <path key={s.name} d={path(s.values)} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+            <g key={s.name}>
+              <path
+                d={path(s.values)}
+                fill="none"
+                stroke={s.color}
+                strokeWidth={s.dashed ? 1.5 : 2}
+                strokeDasharray={s.dashed ? "5 4" : undefined}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              {/* 점선은 값이 띄엄띄엄 있을 수 있어 점도 찍음 */}
+              {s.dots && s.values.map((v, i) => (v == null ? null : <circle key={i} cx={x(i)} cy={y(v)} r={1.8} fill={s.color} />))}
+            </g>
           ))}
           {hover != null && (
             <g pointerEvents="none">
