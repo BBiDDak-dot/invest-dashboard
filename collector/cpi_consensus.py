@@ -17,11 +17,17 @@ def _try(name, url, headers=None):
 
 
 def check() -> None:
-    """시험용: 출처별 응답 모양 출력 (저장 안 함)."""
-    for eid in (733, 736):  # Investing.com 이벤트 (733=CPI YoY, 736=Core CPI YoY)
-        _try(f"investing {eid}", f"https://sbcharts.investing.com/events_charts/us/{eid}.json")
+    """시험용: Nasdaq 경제 캘린더에서 CPI 발표일의 미국 행 출력 (저장 안 함)."""
+    import os
+    key = os.environ.get("FRED_API_KEY")
+    r = requests.get("https://api.stlouisfed.org/fred/release/dates", timeout=30, params={
+        "release_id": 10, "api_key": key, "file_type": "json", "realtime_start": "2023-01-01",
+        "include_release_dates_with_no_data": "true"})
+    dates = [d["date"] for d in r.json().get("release_dates", [])]
+    print("CPI 발표일", len(dates), dates[:3], dates[-4:])
     nasdaq = {"Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
-    _try("nasdaq", "https://api.nasdaq.com/api/calendar/economicevents?date=2026-11-13", nasdaq)
-    _try("te guest", "https://api.tradingeconomics.com/calendar/country/united%20states/2026-09-01/2026-11-28?c=guest:guest&f=json")
-    _try("ff week", "https://nfs.faireconomy.media/ff_calendar_thisweek.json")
-    _try("te page", "https://tradingeconomics.com/united-states/core-inflation-rate")
+    for d in [dates[0], dates[len(dates) // 2], *dates[-3:]]:
+        rr = requests.get(f"https://api.nasdaq.com/api/calendar/economicevents?date={d}", headers={**UA, **nasdaq}, timeout=30)
+        rows = ((rr.json().get("data") or {}).get("rows")) or []
+        us = [x for x in rows if x.get("country") == "United States" and ("CPI" in x["eventName"] or "Price" in x["eventName"])]
+        print(d, rr.status_code, len(rows), [(x["eventName"], x["actual"], x["consensus"], x["previous"]) for x in us])
