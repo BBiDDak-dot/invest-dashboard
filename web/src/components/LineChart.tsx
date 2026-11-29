@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export type ChartSeries = { name: string; color: string; values: (number | null)[]; dashed?: boolean; dots?: boolean };
+export type ChartSeries = { name: string; color: string; values: (number | null)[]; dashed?: boolean; dots?: boolean; connect?: boolean }; // connect: 빈 값(null)을 건너뛰고 선을 이음 (분기 전망 등)
 
 type Props = {
   labels: string[];
@@ -55,8 +55,8 @@ export function LineChart({ labels, series, height = 200, decimals = 1, domain, 
   const x = (i: number) => PAD.left + (i / (labels.length - 1)) * w;
   const y = (v: number) => PAD.top + h - ((v - lo) / (hi - lo || 1)) * h;
 
-  const path = (values: (number | null)[]) =>
-    values.reduce((d, v, i) => (v == null ? d : `${d}${d && values[i - 1] != null ? "L" : "M"}${x(i)},${y(v)}`), "");
+  const path = (values: (number | null)[], connect = false) =>
+    values.reduce((d, v, i) => (v == null ? d : `${d}${d && (connect || values[i - 1] != null) ? "L" : "M"}${x(i)},${y(v)}`), "");
 
   const xLabelIdx = Array.from(new Set([0, ...[1, 2, 3].map((k) => Math.round(((labels.length - 1) * k) / 4)), labels.length - 1]));
 
@@ -114,7 +114,7 @@ export function LineChart({ labels, series, height = 200, decimals = 1, domain, 
           {series.map((s) => (
             <g key={s.name}>
               <path
-                d={path(s.values)}
+                d={path(s.values, s.connect)}
                 fill="none"
                 stroke={s.color}
                 strokeWidth={s.dashed ? 1.5 : 2}

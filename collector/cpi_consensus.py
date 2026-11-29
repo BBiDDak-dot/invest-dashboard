@@ -90,34 +90,105 @@ def collect() -> None:
         print(f"[CPI 예상치] {name}: 발표일 {len(dates)}개 중 {len(out[fid])}개" + (f", 최근 {last['date'][:7]} 예상 {last['value']}%" if last else ""))
 
 
-def probe() -> None:
-    """시험용: 미래 CPI 전망 출처 응답 모양 출력 (저장 안 함)."""
-    import io, json
+# ── 미래 전망 (FCST:{FRED id}) ──
+# 1) 클리블랜드 연은 인플레이션 나우캐스트: 이번 달(아직 발표 전) 전월 대비 → 전년 대비로 환산
+# 2) 필라델피아 연은 SPF(전문가 전망 조사, 분기마다) 중간값: 이번 분기~4분기 뒤 분기 물가상승률(연율) → 분기 평균 지수로 이어 붙여 전년 대비로 환산
+#    날짜는 분기 가운데 달(1분기=2월). 약 1년 뒤까지.
+FCST_IDS = [f"FCST:{fid}" for _, fid, _ in EVENTS]
+SPF_URL = "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/historical-data/medianLevel.xlsx"
+NOWCAST_URL = "https://www.clevelandfed.org/-/media/files/webcharts/inflationnowcasting/nowcast_month.json?sc_lang=en"
+SPF_SHEET = {"CPIAUCSL": "CPI", "CPILFESL": "CORECPI"}
+NOWCAST_NAME = {"CPIAUCSL": "CPI Inflation", "CPILFESL": "Core CPI Inflation"}
+
+
+def _fred_index(fid: str) -> dict[str, float]:
+    r = requests.get("https://api.stlouisfed.org/fred/series/observations", timeout=30, params={
+        "series_id": fid, "api_key": os.environ["FRED_API_KEY"], "file_type": "json", "observation_start": "2023-01-01"})
+    r.raise_for_status()
+    return {o["date"]: float(o["value"]) for o in r.json()["observations"] if o["value"] != "."}
+
+
+def _add_months(d: str, n: int) -> str:
+    y, m = int(d[:4]), int(d[5:7]) + n
+    y, m = y + (m - 1) // 12, (m - 1) % 12 + 1
+    return f"{y:04d}-{m:02d}-01"
+
+
+def _nowcast() -> dict[str, tuple[str, float]]:
+    """{fid: (대상 달, 전월 대비 %)} — 가장 최근 대상 달의 마지막 나우캐스트 값"""
+    j = requests.get(NOWCAST_URL, headers={"User-Agent": UA["User-Agent"]}, timeout=30).json()
+    last = j[-1]
+    month = last["chart"]["subcaption"][:7] + "-01"
+    out = {}
+    for fid, name in NOWCAST_NAME.items():
+        ds = next((d for d in last.get("dataset", []) if d.get("seriesname") == name), None)
+        vals = [float(x["value"]) for x in (ds or {}).get("data", []) if str(x.get("value", "")).strip() not in ("", "None")]
+        if vals:
+            out[fid] = (month, vals[-1])
+    return out
+
+
+def _spf() -> tuple[tuple[int, int], dict[str, list[float]]]:
+    """최근 조사 (연도, 분기), {fid: [이번 분기, +1, +2, +3, +4 분기] 연율 %}"""
+    import io
+
     import pandas as pd
-    h = {"User-Agent": UA["User-Agent"]}
-    r = requests.get("https://www.clevelandfed.org/-/media/files/webcharts/inflationnowcasting/nowcast_month.json?sc_lang=en", headers=h, timeout=30)
-    j = r.json()
-    print("clev type", type(j).__name__, len(j))
-    first = j[0] if isinstance(j, list) else j
-    def shape(o, d=0):
-        if isinstance(o, dict):
-            return {k: shape(v, d + 1) if d < 3 else type(v).__name__ for k, v in list(o.items())[:12]}
-        if isinstance(o, list):
-            return [f"list{len(o)}", shape(o[0], d + 1) if o else None]
-        return o if isinstance(o, (int, float)) or (isinstance(o, str) and len(o) < 60) else type(o).__name__
-    print(json.dumps(shape(first), ensure_ascii=False)[:2500])
-    last = j[-1] if isinstance(j, list) else None
-    print("clev last", json.dumps(last, ensure_ascii=False)[:2500] if last else "")
-    base = "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/historical-data/"
-    for f in ("medianLevel.xlsx", "medianGrowth.xlsx"):
-        r = requests.get(base + f, headers=h, timeout=60)
-        print(f, r.status_code, r.headers.get("content-type"), len(r.content))
-        try:
-            xl = pd.ExcelFile(io.BytesIO(r.content))
-            print(" sheets", xl.sheet_names)
-            for sh in xl.sheet_names:
-                if "CPI" in sh.upper():
-                    df = xl.parse(sh)
-                    print(" ", sh, df.shape, list(df.columns)); print(df.tail(3).to_string())
-        except Exception as e:
-            print(" 오류", e)
+    r = requests.get(SPF_URL, headers={"User-Agent": UA["User-Agent"]}, timeout=60)
+    r.raise_for_status()
+    xl = pd.ExcelFile(io.BytesIO(r.content))
+    out, survey = {}, None
+    for fid, sh in SPF_SHEET.items():
+        df = xl.parse(sh).dropna(subset=[f"{sh}2"])
+        row = df.iloc[-1]
+        survey = (int(row["YEAR"]), int(row["QUARTER"]))
+        out[fid] = [float(row[f"{sh}{k}"]) for k in range(2, 7)]
+    return survey, out
+
+
+def _quarter(d: str) -> tuple[int, int]:
+    return int(d[:4]), (int(d[5:7]) - 1) // 3 + 1
+
+
+def _qnext(q: tuple[int, int], n: int = 1) -> tuple[int, int]:
+    i = q[0] * 4 + q[1] - 1 + n
+    return i // 4, i % 4 + 1
+
+
+def collect_forecast() -> None:
+    survey, spf = _spf()
+    try:
+        now = _nowcast()
+    except Exception as e:
+        print(f"[CPI 전망] 나우캐스트 실패: {e}")
+        now = {}
+    for name, fid, label in EVENTS:
+        idx = _fred_index(fid)
+        last = max(idx)
+        rows = []
+        # 나우캐스트: 마지막 실제 다음 달이면 그 달 지수를 만들어 전년 대비 계산
+        nm = now.get(fid)
+        if nm and nm[0] == _add_months(last, 1) and _add_months(nm[0], -12) in idx:
+            idx_n = idx[last] * (1 + nm[1] / 100)
+            rows.append((nm[0], round((idx_n / idx[_add_months(nm[0], -12)] - 1) * 100, 2), "nowcast"))
+        # SPF: 분기 평균 지수. 3달이 다 있는 분기만 실제로 쓰고, 그 뒤는 전망 연율로 이어 붙임
+        qavg: dict[tuple[int, int], list[float]] = {}
+        for d, v in idx.items():
+            qavg.setdefault(_quarter(d), []).append(v)
+        level = {q: sum(v) / 3 for q, v in qavg.items() if len(v) == 3}
+        lastq = max(level)
+        rates = {_qnext(survey, k): r for k, r in enumerate(spf[fid])}
+        q = _qnext(lastq)
+        while q in rates:
+            level[q] = level[_qnext(q, -1)] * (1 + rates[q] / 100) ** 0.25
+            prev = _qnext(q, -4)
+            if prev in level:
+                mid = f"{q[0]:04d}-{(q[1] - 1) * 3 + 2:02d}-01"
+                if not rows or mid > rows[-1][0]:
+                    rows.append((mid, round((level[q] / level[prev] - 1) * 100, 2), f"SPF {survey[0]}Q{survey[1]}"))
+            q = _qnext(q)
+        sid = f"FCST:{fid}"
+        db.upsert("macro_series", [{"series_id": sid, "source": "Cleveland Fed·SPF", "name": label.replace("시장 예상치", "전망"), "unit": "%", "country": "US"}])
+        db.delete("macro_observations", f"series_id=eq.{sid}")  # 전망은 매번 새로 씀 (지난 전망은 안 남김)
+        if rows:
+            db.upsert("macro_observations", [{"series_id": sid, "date": d, "value": v} for d, v, _ in rows])
+        print(f"[CPI 전망] {name}: 실제 마지막 {last[:7]}, " + ", ".join(f"{d[:7]} {v}%({src})" for d, v, src in rows))
