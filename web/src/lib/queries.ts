@@ -104,7 +104,8 @@ export async function getFx(): Promise<MacroObservation | undefined> {
 }
 
 // expected: 발표 전 시장 예상치(CPI·Core CPI만, CONS:{FRED id}). 차트에 점선으로 겹침
-export type MacroRow = MacroSeries & { history: MacroObservation[]; expected?: MacroObservation[] };
+// forecast: 미래 전망(FCST:{FRED id}, 클리블랜드 연은 나우캐스트+SPF). 실제 마지막 값 뒤로 점선
+export type MacroRow = MacroSeries & { history: MacroObservation[]; expected?: MacroObservation[]; forecast?: MacroObservation[] };
 
 // 화면 표시 순서 (없는 지표는 뒤로)
 const MACRO_ORDER = [
@@ -191,14 +192,18 @@ export async function getMacro(days = 365 * 3): Promise<MacroRow[]> {
   ).then(attachExpected);
 }
 
-// CONS:CPIAUCSL 같은 예상치 시리즈는 따로 카드로 그리지 않고 실제 지표(FRED:CPIAUCSL)에 붙임
+// CONS:·FCST: 시리즈(예상치·전망)는 따로 카드로 그리지 않고 실제 지표(FRED:CPIAUCSL 등)에 붙임
 function attachExpected(rows: MacroRow[]): MacroRow[] {
-  const cons = new Map(rows.filter((r) => r.series_id.startsWith("CONS:")).map((r) => [r.series_id.slice(5), r.history]));
+  const pick = (prefix: string) => new Map(rows.filter((r) => r.series_id.startsWith(prefix)).map((r) => [r.series_id.slice(prefix.length), r.history]));
+  const cons = pick("CONS:");
+  const fcst = pick("FCST:");
   return rows
-    .filter((r) => !r.series_id.startsWith("CONS:"))
+    .filter((r) => !/^(CONS|FCST):/.test(r.series_id))
     .map((r) => {
-      const expected = cons.get(r.series_id.replace(/^FRED:/, ""));
-      return expected ? { ...r, expected } : r;
+      const id = r.series_id.replace(/^FRED:/, "");
+      const expected = cons.get(id);
+      const forecast = fcst.get(id);
+      return expected || forecast ? { ...r, expected, forecast } : r;
     });
 }
 

@@ -59,6 +59,7 @@ def main() -> None:
         ("미국 실적", us_earnings.collect),
         ("투자지표", lambda: macro.collect(start)),
         ("CPI 예상치", cpi_consensus.collect),  # 투자지표(실제 CPI) 다음에
+        ("CPI 전망", cpi_consensus.collect_forecast),
         ("유가 곡선", lambda: oil_curve.collect(start)),
         ("해운 운임", freight.collect),
         ("순자산 기록", snapshot.collect),  # 시세·환율 다음에
