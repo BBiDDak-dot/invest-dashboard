@@ -29,5 +29,6 @@ def check() -> None:
     for d in [dates[0], dates[len(dates) // 2], *dates[-3:]]:
         rr = requests.get(f"https://api.nasdaq.com/api/calendar/economicevents?date={d}", headers={**UA, **nasdaq}, timeout=30)
         rows = ((rr.json().get("data") or {}).get("rows")) or []
-        us = [x for x in rows if x.get("country") == "United States" and ("CPI" in x["eventName"] or "Price" in x["eventName"])]
-        print(d, rr.status_code, len(rows), [(x["eventName"], x["actual"], x["consensus"], x["previous"]) for x in us])
+        print(d, rr.status_code, len(rows), sorted({x.get("country") for x in rows}))
+        us = [x for x in rows if "nited" in str(x.get("country")) and "Kingdom" not in str(x.get("country")) or "US" == x.get("country")]
+        print([(x["gmt"], x["eventName"], x["actual"], x["consensus"], x["previous"]) for x in us])
