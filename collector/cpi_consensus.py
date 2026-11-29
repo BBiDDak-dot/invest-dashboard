@@ -92,33 +92,32 @@ def collect() -> None:
 
 def probe() -> None:
     """시험용: 미래 CPI 전망 출처 응답 모양 출력 (저장 안 함)."""
-    import io
-    urls = [
-        ("clev month", "https://www.clevelandfed.org/-/media/files/webcharts/inflationnowcasting/nowcast_month.json"),
-        ("clev quarter", "https://www.clevelandfed.org/-/media/files/webcharts/inflationnowcasting/nowcast_quarter.json"),
-        ("clev page", "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting"),
-        ("spf page", "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/spf-q4-2026"),
-        ("spf median cpi", "https://www.philadelphiafed.org/-/media/frbp/assets/surveys-and-data/survey-of-professional-forecasters/historical-data/median_cpi_level.xlsx"),
-        ("spf median cpi2", "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/historical-data/Median_CPI_Level.xlsx"),
-        ("spf median core", "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/historical-data/Median_CORECPI_Level.xlsx"),
-        ("spf data page", "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/median-forecasts"),
-    ]
-    import re
-    for name, u in urls:
+    import io, json
+    import pandas as pd
+    h = {"User-Agent": UA["User-Agent"]}
+    r = requests.get("https://www.clevelandfed.org/-/media/files/webcharts/inflationnowcasting/nowcast_month.json?sc_lang=en", headers=h, timeout=30)
+    j = r.json()
+    print("clev type", type(j).__name__, len(j))
+    first = j[0] if isinstance(j, list) else j
+    def shape(o, d=0):
+        if isinstance(o, dict):
+            return {k: shape(v, d + 1) if d < 3 else type(v).__name__ for k, v in list(o.items())[:12]}
+        if isinstance(o, list):
+            return [f"list{len(o)}", shape(o[0], d + 1) if o else None]
+        return o if isinstance(o, (int, float)) or (isinstance(o, str) and len(o) < 60) else type(o).__name__
+    print(json.dumps(shape(first), ensure_ascii=False)[:2500])
+    last = j[-1] if isinstance(j, list) else None
+    print("clev last", json.dumps(last, ensure_ascii=False)[:2500] if last else "")
+    base = "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/historical-data/"
+    for f in ("medianLevel.xlsx", "medianGrowth.xlsx"):
+        r = requests.get(base + f, headers=h, timeout=60)
+        print(f, r.status_code, r.headers.get("content-type"), len(r.content))
         try:
-            r = requests.get(u, headers={"User-Agent": UA["User-Agent"]}, timeout=30)
-            ct = r.headers.get("content-type", "")
-            print(f"[{name}] {r.status_code} {ct} len={len(r.content)}")
-            if "html" in ct:
-                links = sorted(set(re.findall(r'["\'](/[^"\']*(?:\.xlsx|\.json|\.csv)[^"\']*)["\']', r.text, re.I)))
-                print("  links:", links[:40])
-            elif "sheet" in ct or u.endswith(".xlsx"):
-                import pandas as pd
-                xl = pd.ExcelFile(io.BytesIO(r.content))
-                for sh in xl.sheet_names[:3]:
+            xl = pd.ExcelFile(io.BytesIO(r.content))
+            print(" sheets", xl.sheet_names)
+            for sh in xl.sheet_names:
+                if "CPI" in sh.upper():
                     df = xl.parse(sh)
-                    print("  sheet", sh, df.shape); print(df.tail(4).to_string()[:1500])
-            else:
-                print(" ", r.text[:1500].replace("\n", " "))
+                    print(" ", sh, df.shape, list(df.columns)); print(df.tail(3).to_string())
         except Exception as e:
-            print(f"[{name}] 오류 {e}")
+            print(" 오류", e)
