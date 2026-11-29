@@ -35,7 +35,7 @@ SAMPLE_WATCHLIST = [
 ]
 
 
-ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검"}  # 정기 수집에선 빼고 only로 부를 때만 실행
+ON_DEMAND = {"CPI 전망 점검", "지표 점검", "공포탐욕 비교", "수출 품목 점검"}  # 정기 수집에선 빼고 only로 부를 때만 실행
 
 
 def main() -> None:
@@ -72,6 +72,7 @@ def main() -> None:
         ("산업 클리핑", news_clips.collect),
         ("일정", calendar_events.collect),
         ("PDF 정리", cleanup.collect),
+        ("CPI 전망 점검", cpi_consensus.probe),
         ("지표 점검", macro_check.collect),  # 시험용: only="지표 점검"으로 실행
         ("공포탐욕 비교", sentiment.compare),
         ("수출 품목 점검", exports.check),  # 시험용: HS코드 아래 품목명 출력  # 시험용: 예전·새 공포탐욕 계산을 출력만 함

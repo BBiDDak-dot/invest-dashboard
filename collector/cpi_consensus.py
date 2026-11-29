@@ -88,3 +88,37 @@ def collect() -> None:
             db.upsert("macro_observations", out[fid])
         last = out[fid][-1] if out[fid] else None
         print(f"[CPI 예상치] {name}: 발표일 {len(dates)}개 중 {len(out[fid])}개" + (f", 최근 {last['date'][:7]} 예상 {last['value']}%" if last else ""))
+
+
+def probe() -> None:
+    """시험용: 미래 CPI 전망 출처 응답 모양 출력 (저장 안 함)."""
+    import io
+    urls = [
+        ("clev month", "https://www.clevelandfed.org/-/media/files/webcharts/inflationnowcasting/nowcast_month.json"),
+        ("clev quarter", "https://www.clevelandfed.org/-/media/files/webcharts/inflationnowcasting/nowcast_quarter.json"),
+        ("clev page", "https://www.clevelandfed.org/indicators-and-data/inflation-nowcasting"),
+        ("spf page", "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/spf-q4-2026"),
+        ("spf median cpi", "https://www.philadelphiafed.org/-/media/frbp/assets/surveys-and-data/survey-of-professional-forecasters/historical-data/median_cpi_level.xlsx"),
+        ("spf median cpi2", "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/historical-data/Median_CPI_Level.xlsx"),
+        ("spf median core", "https://www.philadelphiafed.org/-/media/FRBP/Assets/Surveys-And-Data/survey-of-professional-forecasters/historical-data/Median_CORECPI_Level.xlsx"),
+        ("spf data page", "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/median-forecasts"),
+    ]
+    import re
+    for name, u in urls:
+        try:
+            r = requests.get(u, headers={"User-Agent": UA["User-Agent"]}, timeout=30)
+            ct = r.headers.get("content-type", "")
+            print(f"[{name}] {r.status_code} {ct} len={len(r.content)}")
+            if "html" in ct:
+                links = sorted(set(re.findall(r'["\'](/[^"\']*(?:\.xlsx|\.json|\.csv)[^"\']*)["\']', r.text, re.I)))
+                print("  links:", links[:40])
+            elif "sheet" in ct or u.endswith(".xlsx"):
+                import pandas as pd
+                xl = pd.ExcelFile(io.BytesIO(r.content))
+                for sh in xl.sheet_names[:3]:
+                    df = xl.parse(sh)
+                    print("  sheet", sh, df.shape); print(df.tail(4).to_string()[:1500])
+            else:
+                print(" ", r.text[:1500].replace("\n", " "))
+        except Exception as e:
+            print(f"[{name}] 오류 {e}")
