@@ -95,7 +95,7 @@ function YieldCard({ ten, two }: { ten: MacroRow; two: MacroRow }) {
 }
 
 // 월간 지표는 날짜가 "그 달 1일"로 저장돼 있어 오래된 값처럼 보임 → "10월분 · 다음 발표 12/1"로 표시
-const MONTHLY: Record<string, string> = { "ISM:MANUFACTURING_PMI": "ISM", "FRED:CPILFESL": "CPI" };
+const MONTHLY: Record<string, string> = { "ISM:MANUFACTURING_PMI": "ISM", "FRED:CPIAUCSL": "CPI", "FRED:CPILFESL": "CPI" };
 
 // ISM은 기준 달 다음 달 첫 영업일(주말·1/1 제외)에 발표. month는 0부터라 ismRelease(y, m+1)은 m월(1부터)분의 다음 달분 발표일
 function ismRelease(year: number, month: number): Date {
