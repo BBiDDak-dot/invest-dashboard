@@ -36,12 +36,15 @@ SAMPLE_WATCHLIST = [
 
 
 ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검"}  # 정기 수집에선 빼고 only로 부를 때만 실행
+# 자주 도는 가벼운 수집(--group fast, 1시간마다): 장중에 새로 생기는 것만. 나머지는 하루 두 번 전체 수집 때
+FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑"}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--days", type=int, default=10, help="며칠 전부터 수집할지 (처음엔 크게, 예: 1000)")
     parser.add_argument("--only", default="", help="이 이름의 수집기만 실행 (쉼표로 여러 개, 시험용)")
+    parser.add_argument("--group", default="full", choices=["full", "fast"], help="fast: 자주 도는 가벼운 수집만")
     args = parser.parse_args()
     only = {s.strip() for s in args.only.split(",") if s.strip()}
     start = dt.date.today() - dt.timedelta(days=args.days)
@@ -55,7 +58,8 @@ def main() -> None:
     for name, job in [
         ("시세", lambda: prices.collect(start, watchlist)),
         ("공시", lambda: disclosures.collect(start, watchlist)),
-        ("실적 스크리닝", lambda: earnings.collect(start)),
+        # 빠른 수집에선 잠정실적만 (정기보고서 다중회사 조회는 최대 15분이라 전체 수집 때만)
+        ("실적 스크리닝", lambda: earnings.collect(start, periodic_reports=args.group == "full")),
         ("미국 실적", us_earnings.collect),
         ("투자지표", lambda: macro.collect(start)),
         ("CPI 예상치", cpi_consensus.collect),  # 투자지표(실제 CPI) 다음에
@@ -78,6 +82,8 @@ def main() -> None:
         ("수출 품목 점검", exports.check),  # 시험용: HS코드 아래 품목명 출력  # 시험용: 예전·새 공포탐욕 계산을 출력만 함
     ]:
         if (only and name not in only) or (not only and name in ON_DEMAND):
+            continue
+        if not only and args.group == "fast" and name not in FAST:
             continue
         try:
             job()

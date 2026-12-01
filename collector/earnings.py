@@ -218,8 +218,9 @@ def periodic(key: str, start: dt.date, done: set[str], end: dt.date | None = Non
     return rows
 
 
-def collect(start: dt.date, refill_ni: bool = False) -> None:
-    """refill_ni: 순이익 칸이 생기기 전에 저장한 공시를 다시 읽음 (한 번만 수동 실행)"""
+def collect(start: dt.date, refill_ni: bool = False, periodic_reports: bool = True) -> None:
+    """refill_ni: 순이익 칸이 생기기 전에 저장한 공시를 다시 읽음 (한 번만 수동 실행)
+    periodic_reports: False면 잠정실적만 (1시간마다 도는 빠른 수집용)"""
     key = os.environ.get("DART_API_KEY")
     if not key:
         print("DART_API_KEY 없음, 실적 스크리닝 건너뜀")
@@ -265,6 +266,8 @@ def collect(start: dt.date, refill_ni: bool = False) -> None:
     # 잠정실적을 먼저 저장해 두고 정기보고서를 읽음 (정기보고서 조회가 실패해도 잠정실적은 남게)
     db.upsert("earnings_screen", rows)
     print(f"실적 스크리닝: 잠정실적 {len(rows)}건 저장, 표를 못 읽은 공시 {skipped}건")
+    if not periodic_reports:
+        return
     db.upsert("earnings_screen", periodic(key, start, done))
     db.delete("earnings_screen", f"date=lt.{(dt.date.today() - dt.timedelta(days=KEEP_DAYS)).isoformat()}")
     # 위 기준이 생기기 전에 저장된 빈 공시 정리 (메모를 단 건 남김)
