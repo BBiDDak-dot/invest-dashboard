@@ -6,6 +6,7 @@ import { friendly } from "./summarize";
 
 // 실적 스크리닝 종목의 "왜 실적이 늘었나" 분석 리포트.
 // 무료 키는 Gemini 구글 검색 기능이 막혀 있어(429), 근거 자료를 직접 모아 넘김:
+// (collector/earnings_report.py에 같은 프롬프트 사본: 일일 PDF 리포트용. 바꾸면 같이 바꿀 것)
 // 국내는 네이버 증권 종목 뉴스 중 실적 기사, 미국은 SEC에 낸 실적 보도자료(8-K)와 분기·연간 보고서의 MD&A
 // Gemini 4 Argon 먼저, 한도 초과·과부하·미지원이면 Flash(시험 때 1~2분) → Flash-Lite
 const MODELS = ["gemini-4-argon", "gemini-flash-latest", "gemini-flash-lite-latest"];
@@ -24,6 +25,9 @@ const SYSTEM = `너는 한국 개인 투자자의 리서치 보조임. 상장사
 
 형식
 # (회사명) (분기) 실적: (상승 이유를 한 줄로)
+
+## 기업 개요
+무엇을 만들고 파는 회사인지, 주력 사업·제품과 주요 고객·시장을 2~4줄로. 자료에 없는 일반 정보는 네가 아는 범위에서 쓰되 확실하지 않으면 줄임.
 
 ## 한눈에 보기
 핵심 3줄 글머리표.
