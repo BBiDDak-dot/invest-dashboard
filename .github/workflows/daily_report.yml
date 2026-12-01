@@ -1,0 +1,43 @@
+name: daily-report
+
+# 매일 아침 텔레그램 PDF 리포트 (실적 스크리닝 새 종목 분석·내부자 매매·내 종목 공시)
+# 정기 collect가 끝날 때마다 불리지만, daily_report.py가 KST 오전에 하루 한 번만 보냄
+on:
+  workflow_run:
+    workflows: [collect]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "시험 발송 (시간·중복 검사 없이 최근 며칠치로 보내고 기록 안 남김)"
+        type: boolean
+        default: true
+      days:
+        description: "최근 며칠치"
+        default: "4"
+
+jobs:
+  report:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: collector/requirements.txt
+      - run: sudo apt-get install -y -q fonts-nanum  # PDF 한글 폰트
+      - run: pip install -r requirements.txt
+      - run: python daily_report.py --days "${{ inputs.days || 4 }}" ${{ inputs.test && '--test' || '' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PYTHONUNBUFFERED: "1"

@@ -73,7 +73,8 @@ def disclosures(days: int) -> list[tuple[str, str]]:
     return []
 
 
-def kr_earnings(days: int) -> list[tuple[str, str]]:
+def kr_hits(days: int) -> list[dict]:
+    """최근 N일 국내 실적 스크리닝 종목: 회사·분기별 최초 공시이면서 세 지표 모두 YoY 증가"""
     recent = db.select("earnings_screen", f"select=*&date=gte.{_since(days)}&stock_code=not.is.null")
     if not recent:
         return []
@@ -87,7 +88,19 @@ def kr_earnings(days: int) -> list[tuple[str, str]]:
         if not cur or (r["date"], not r["consolidated"], r["id"]) < (cur["date"], not cur["consolidated"], cur["id"]):
             first[k] = r
     firsts = {r["id"] for r in first.values()}
-    hits = [r for r in recent if r["id"] in firsts and all_grow(r)]
+    return [r for r in recent if r["id"] in firsts and all_grow(r)]
+
+
+def us_hits(days: int) -> list[dict]:
+    """최근 N일 제출된 미국 실적 중 매출 1억$↑, 세 지표 모두 YoY 증가"""
+    rows = db.select("us_earnings", f"select=*&filed=gte.{_since(days)}&revenue=gte.{US_MIN_REVENUE}")
+    return [r for r in rows if all_grow(r)]
+
+
+def kr_earnings(days: int) -> list[tuple[str, str]]:
+    hits = kr_hits(days)
+    if not hits:
+        return []
     done = _sent([f"kr:{r['id']}" for r in hits])
     new = sorted((r for r in hits if f"kr:{r['id']}" not in done), key=lambda r: r["date"])
     if not new:
@@ -103,8 +116,7 @@ def kr_earnings(days: int) -> list[tuple[str, str]]:
 
 
 def us_earnings(days: int) -> list[tuple[str, str]]:
-    rows = db.select("us_earnings", f"select=*&filed=gte.{_since(days)}&revenue=gte.{US_MIN_REVENUE}")
-    hits = [r for r in rows if all_grow(r)]
+    hits = us_hits(days)
     if not hits:
         return []
     done = _sent([f"us:{r['id']}" for r in hits])
