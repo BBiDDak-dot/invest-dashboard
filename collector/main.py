@@ -38,6 +38,8 @@ SAMPLE_WATCHLIST = [
 ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검"}  # 정기 수집에선 빼고 only로 부를 때만 실행
 # 자주 도는 가벼운 수집(--group fast, 1시간마다): 장중에 새로 생기는 것만. 나머지는 하루 두 번 전체 수집 때
 FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑"}
+# 수급은 장 마감 뒤(16시 KST~) 빠른 수집에도 넣음: 전체 수집 예약이 GitHub에서 빠져도 그날 수급이 들어오게
+FAST_AFTER_CLOSE = {"수급", "종목 수급"}
 
 
 def main() -> None:
@@ -84,7 +86,9 @@ def main() -> None:
         if (only and name not in only) or (not only and name in ON_DEMAND):
             continue
         if not only and args.group == "fast" and name not in FAST:
-            continue
+            kst_hour = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=9)).hour
+            if not (name in FAST_AFTER_CLOSE and kst_hour >= 16):
+                continue
         try:
             job()
         except Exception as e:  # 한 수집기가 실패해도 나머지는 진행
