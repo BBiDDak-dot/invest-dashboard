@@ -95,7 +95,16 @@ function YieldCard({ ten, two }: { ten: MacroRow; two: MacroRow }) {
 }
 
 // 월간 지표는 날짜가 "그 달 1일"로 저장돼 있어 오래된 값처럼 보임 → "10월분 · 다음 발표 12/1"로 표시
-const MONTHLY: Record<string, string> = { "ISM:MANUFACTURING_PMI": "ISM", "FRED:CPIAUCSL": "CPI", "FRED:CPILFESL": "CPI" };
+const MONTHLY: Record<string, string> = {
+  "ISM:MANUFACTURING_PMI": "ISM",
+  "FRED:CPIAUCSL": "CPI",
+  "FRED:CPILFESL": "CPI",
+  "FRED:UNRATE": "JOBS",
+  "FRED:PAYEMS": "JOBS",
+};
+
+// 막대로 그리는 지표 (전월 대비 증감)
+const BAR = ["FRED:PAYEMS"];
 
 // ISM은 기준 달 다음 달 첫 영업일(주말·1/1 제외)에 발표. month는 0부터라 ismRelease(y, m+1)은 m월(1부터)분의 다음 달분 발표일
 function ismRelease(year: number, month: number): Date {
@@ -109,6 +118,7 @@ function dateLabel(seriesId: string, date?: string): string | undefined {
   const [y, m] = date.split("-").map(Number);
   const label = `${y}년 ${m}월분`;
   if (MONTHLY[seriesId] === "CPI") return `${label} · 다음 달 중순 발표`;
+  if (MONTHLY[seriesId] === "JOBS") return `${label} · 고용보고서, 보통 다음 달 첫 금요일 발표`;
   const next = ismRelease(y, m + 1); // 다음 달분 발표일 (Date.UTC가 13월 이상은 다음 해로 넘김)
   return `${label} · 다음 발표 ${next.getUTCMonth() + 1}/${next.getUTCDate()}`;
 }
@@ -192,20 +202,25 @@ export function MacroGrid({ rows }: { rows: MacroRow[] }) {
               <div className="text-xs text-zinc-500">{dateLabel(s.series_id, last?.date)}</div>
             </div>
             <div className="mb-2 text-xl font-semibold tabular-nums">
+              {BAR.includes(s.series_id) && last && last.value > 0 ? "+" : ""}
               {num(last?.value)} <span className="text-xs font-normal text-zinc-500">{s.unit}</span>
-              {first && last && (
+              {first && last && !BAR.includes(s.series_id) && (
                 <span className="ml-2 text-xs font-normal text-zinc-500">
                   {first.date.slice(0, 7)} {num(first.value)}
                 </span>
               )}
             </div>
             {(s.expected || s.forecast) && <ExpectedLine row={s} />}
-            <LineChart
-              {...chartData(s)}
-              height={240}
-              decimals={2}
-              domain={isFearGreed(s.series_id) ? [0, 100] : undefined}
-            />
+            {BAR.includes(s.series_id) ? (
+              <BarChart labels={s.history.map((h) => h.date)} values={s.history.map((h) => h.value)} name={s.name} height={240} decimals={0} />
+            ) : (
+              <LineChart
+                {...chartData(s)}
+                height={240}
+                decimals={2}
+                domain={isFearGreed(s.series_id) ? [0, 100] : undefined}
+              />
+            )}
             {trend && <TrendNote trend={trend} unit={s.unit} />}
           </div>
         );

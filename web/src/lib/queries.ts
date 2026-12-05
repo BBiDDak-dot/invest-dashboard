@@ -116,6 +116,10 @@ const MACRO_ORDER = [
   "FRED:CPIAUCSL",
   "FRED:CPILFESL",
   "ISM:MANUFACTURING_PMI",
+  // 고용: 실업률 | 비농업 고용 증감, 신규 실업수당 청구
+  "FRED:UNRATE",
+  "FRED:PAYEMS",
+  "FRED:ICSA",
   FX_SERIES,
   "YF:CL=F",
   "YF:BZ=F",
