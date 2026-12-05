@@ -37,7 +37,7 @@ SAMPLE_WATCHLIST = [
 
 ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검"}  # 정기 수집에선 빼고 only로 부를 때만 실행
 # 자주 도는 가벼운 수집(--group fast, 1시간마다): 장중에 새로 생기는 것만. 나머지는 하루 두 번 전체 수집 때
-FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑"}
+FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑", "OpenRouter 토큰"}
 # 수급은 장 마감 뒤(16시 KST~) 빠른 수집에도 넣음: 전체 수집 예약이 GitHub에서 빠져도 그날 수급이 들어오게
 FAST_AFTER_CLOSE = {"수급", "종목 수급"}
 
@@ -74,6 +74,7 @@ def main() -> None:
         ("종목 수급", stock_flows.collect),
         ("지수 밸류에이션", valuation.collect),
         ("AI 지표", ai_cycle.collect),
+        ("OpenRouter 토큰", ai_cycle.collect_openrouter_if_new),  # 빠른 수집 때만 (전체 수집은 AI 지표에 포함)
         ("수출 데이터", exports.collect),
         ("PBR 밴드", pbr_band.collect),  # 시세 다음에(주가 보충)
         ("산업 클리핑", news_clips.collect),

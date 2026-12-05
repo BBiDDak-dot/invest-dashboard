@@ -1,9 +1,9 @@
 """AI 사이클 지표 수집 → macro 테이블(series_id 접두어 AI:).
 
 - OpenRouter 토큰 사용량: 공식 Data API(rankings-daily, 2025-01-01부터, 상위 50개 모델+기타의 일별 토큰).
-  OPENROUTER_API_KEY(무료 계정 키도 됨)가 있어야 함. 주(월~일) 단위로 합쳐 그 주 일요일 날짜로 저장.
-    AI:OR_TOKENS          주간 총 토큰(조 토큰)
-    AI:OR_SHARE:{개발사}   주간 토큰 점유율(%), 최근 8주 상위 개발사 6곳 + 기타
+  OPENROUTER_API_KEY(무료 계정 키도 됨)가 있어야 함. 날마다 최근 7일 합계(롤링)로 저장해 어제까지 매일 갱신.
+    AI:OR_TOKENS          날짜별 최근 7일 총 토큰(조 토큰)
+    AI:OR_SHARE:{개발사}   최근 7일 토큰 점유율(%), OpenAI·Anthropic·Google + 최근 8주 상위 순 총 7곳 + 기타
   매번 2025-01-01부터 통째로 다시 계산함(요청 2~3번).
 - 하이퍼스케일러 설비투자(CAPEX): SEC companyfacts의 유형자산 취득(현금흐름표). 분기 보고서는 연초부터 누적이라 빼서 분기값을 만듦.
     AI:CAPEX:{티커}  분기 CAPEX(십억$), AI:CAPEX:TOTAL 5사 합계(같은 달력 분기로 묶음)
@@ -79,36 +79,41 @@ def _or_rows() -> list[dict]:
     return rows
 
 
-def _sun(monday: dt.date) -> str:
-    """주(월~일)를 끝나는 일요일 날짜로 표시 (월요일로 표시하면 지난주 값이 '멈춘' 것처럼 보임)"""
-    return (monday + dt.timedelta(days=6)).isoformat()
-
-
 def collect_openrouter() -> None:
+    """일별 토큰을 받아 날마다 '최근 7일 합계'로 저장 (주간 합계를 기다리지 않고 어제까지 매일 갱신,
+    요일 효과(주말 감소)는 7일 합으로 없어져 진행 중인 주가 작게 보이는 왜곡이 없음)"""
     if not OR_KEY:
         print("OPENROUTER_API_KEY 없음 → OpenRouter 토큰 건너뜀")
         return
-    week_tok: dict[dt.date, float] = defaultdict(float)
-    week_author: dict[dt.date, dict[str, float]] = defaultdict(lambda: defaultdict(float))
-    week_days: dict[dt.date, set] = defaultdict(set)
+    day_tok: dict[dt.date, float] = defaultdict(float)
+    day_author: dict[dt.date, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for row in _or_rows():
         d = dt.date.fromisoformat(row["date"][:10])
-        wk = d - dt.timedelta(days=d.weekday())  # 월요일
         tok = float(row.get("total_tokens") or 0)
         slug = row.get("model_permaslug") or "other"
         author = slug.split("/")[0] if "/" in slug else "other"
-        week_tok[wk] += tok
-        week_author[wk][author] += tok
-        week_days[wk].add(d)
-    weeks = sorted(w for w in week_tok if len(week_days[w]) == 7)  # 다 찬 주만
-    if not weeks:
+        day_tok[d] += tok
+        day_author[d][author] += tok
+    # 앞 7일이 모두 있는 날만 (빠진 날이 끼면 합계가 작아짐)
+    ends = sorted(d for d in day_tok if all(d - dt.timedelta(days=i) in day_tok for i in range(7)))
+    if not ends:
         raise RuntimeError("OpenRouter 데이터 없음")
-    _save("AI:OR_TOKENS", "OpenRouter", "OpenRouter 주간 토큰 사용량", "조 토큰/주",
-          {_sun(w): week_tok[w] / 1e12 for w in weeks})
+    win = lambda d: [d - dt.timedelta(days=i) for i in range(7)]  # noqa: E731
+    roll_tok = {d: sum(day_tok[x] for x in win(d)) for d in ends}
+    roll_author: dict[dt.date, dict[str, float]] = {}
+    for d in ends:
+        acc: dict[str, float] = defaultdict(float)
+        for x in win(d):
+            for a, t in day_author[x].items():
+                acc[a] += t
+        roll_author[d] = acc
+    _save("AI:OR_TOKENS", "OpenRouter", "OpenRouter 최근 7일 토큰 사용량", "조 토큰/7일",
+          {d.isoformat(): roll_tok[d] / 1e12 for d in ends})
+    print(f"OpenRouter 7일 합계: {len(ends)}일, 최근 {ends[-1]} {roll_tok[ends[-1]] / 1e12:.2f}조", flush=True)
 
-    recent = defaultdict(float)
-    for w in weeks[-8:]:
-        for a, t in week_author[w].items():
+    recent: dict[str, float] = defaultdict(float)  # 최근 8주(56일)
+    for d in ends[-56:]:
+        for a, t in day_author[d].items():
             recent[a] += t
     ranked = [a for a, _ in sorted(recent.items(), key=lambda x: -x[1]) if a != "other"]
     total8 = sum(recent.values()) or 1
@@ -118,13 +123,23 @@ def collect_openrouter() -> None:
     db.delete("macro_series", "series_id=like.AI:OR_SHARE:*")  # 순위가 바뀌면 빠진 개발사도 지움
     for a in top + ["other"]:
         pts = {}
-        for w in weeks:
+        for d in ends:
             if a == "other":
-                t = sum(v for k, v in week_author[w].items() if k not in top)
+                t = sum(v for k, v in roll_author[d].items() if k not in top)
             else:
-                t = week_author[w].get(a, 0.0)
-            pts[_sun(w)] = t / week_tok[w] * 100
+                t = roll_author[d].get(a, 0.0)
+            pts[d.isoformat()] = t / roll_tok[d] * 100
         _save(f"AI:OR_SHARE:{a}", "OpenRouter", AUTHOR_NAMES.get(a, a), "%", pts)
+
+
+def collect_openrouter_if_new() -> None:
+    """빠른 수집(1시간마다·주말 포함)용: 어제(UTC) 값이 아직 없을 때만 다시 계산"""
+    last = db.select("macro_observations", "select=date&series_id=eq.AI:OR_TOKENS&order=date.desc&limit=1")
+    yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
+    if last and last[0]["date"] >= yesterday:
+        print(f"OpenRouter: {last[0]['date']}까지 있음, 건너뜀")
+        return
+    collect_openrouter()
 
 
 # ---------- 하이퍼스케일러 CAPEX ----------
