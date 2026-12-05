@@ -12,7 +12,7 @@ export default async function AiPage() {
       <Card title="AI 수요: OpenRouter 토큰 사용량">
         <OpenRouterCards rows={rows} />
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-          여러 AI 모델을 한 API로 쓰게 해 주는 중개 서비스 OpenRouter의 공개 트래픽(상위 50개 모델+기타)을 주 단위로 합친 값. 전체 AI 시장이 아니라 주로 개발자·코딩 도구 쪽
+          여러 AI 모델을 한 API로 쓰게 해 주는 중개 서비스 OpenRouter의 공개 트래픽(상위 50개 모델+기타)을 날마다 최근 7일치로 합친 값(어제까지 매일 갱신, 7일 합이라 주말 감소 같은 요일 효과는 없음). 전체 AI 시장이 아니라 주로 개발자·코딩 도구 쪽
           수요를 보여주는 표본이고, 토큰 수는 모델마다 토크나이저가 달라 개발사 간 비교는 대략적임. 2025-01부터. Source: OpenRouter (openrouter.ai/rankings), CC BY 4.0.
         </p>
       </Card>

@@ -69,15 +69,16 @@ export function OpenRouterCards({ rows }: { rows: MacroRow[] }) {
   const last = tokens.history.at(-1);
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Box title="주간 토큰 사용량 (조 토큰)" date={last && `${last.date}까지 1주`}>
+      <Box title="최근 7일 토큰 사용량 (조 토큰, 매일 갱신)" date={last && `${last.date}까지 7일`}>
         <div className="mb-2 text-xl font-semibold tabular-nums">
-          {num(last?.value, 2)} <span className="text-xs font-normal text-zinc-500">조 토큰/주</span>
-          <Pct v={change(tokens, 4)} label="4주" />
-          <Pct v={change(tokens, 52)} label="1년" />
+          {num(last?.value, 2)} <span className="text-xs font-normal text-zinc-500">조 토큰/7일</span>
+          <Pct v={change(tokens, 7)} label="1주" />
+          <Pct v={change(tokens, 28)} label="4주" />
+          <Pct v={change(tokens, 364)} label="1년" />
         </div>
-        <LineChart labels={tokens.history.map((h) => h.date)} series={[{ name: "주간 토큰", color: "var(--series-1)", values: tokens.history.map((h) => h.value) }]} height={240} decimals={2} />
+        <LineChart labels={tokens.history.map((h) => h.date)} series={[{ name: "7일 토큰", color: "var(--series-1)", values: tokens.history.map((h) => h.value) }]} height={240} decimals={2} />
       </Box>
-      <Box title="개발사별 토큰 점유율 (%)" date={labels.at(-1) && `${labels.at(-1)}까지 1주`}>
+      <Box title="개발사별 토큰 점유율 (%, 최근 7일)" date={labels.at(-1) && `${labels.at(-1)}까지 7일`}>
         <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {shares.map((s, i) => (
             <span key={s.series_id} className="tabular-nums">
