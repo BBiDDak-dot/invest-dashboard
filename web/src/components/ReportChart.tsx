@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChartSpec } from "@/lib/reportChart";
 import { LineChart } from "./LineChart";
+import { SeriesLegend, useSeriesFilter } from "./SeriesLegend";
 
 const COLORS = ["var(--series-1)", "var(--series-2)"];
 const PAD = { top: 18, right: 8, bottom: 22, left: 48 };
@@ -19,7 +20,10 @@ function ticks(min: number, max: number, count = 4) {
 const fmt = (v: number) => v.toLocaleString("ko-KR", { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 });
 
 // 묶음 막대 그래프 (항목 비교·연도별 전망). 0을 기준선으로 하고 막대 위에 값을 적음
-function BarChart({ spec, height = 220 }: { spec: ChartSpec; height?: number }) {
+function BarChart({ spec: allSpec, height = 220 }: { spec: ChartSpec; height?: number }) {
+  const filter = useSeriesFilter(allSpec.series.map((s) => s.name)); // 범례를 눌러 계열 골라 보기
+  const colored = allSpec.series.map((s, i) => ({ ...s, color: COLORS[i] }));
+  const spec = { ...allSpec, series: colored.filter((s) => filter.isOn(s.name)) };
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
@@ -47,6 +51,7 @@ function BarChart({ spec, height = 220 }: { spec: ChartSpec; height?: number }) 
 
   return (
     <div ref={ref} className="relative w-full min-w-0">
+      {colored.length >= 2 && <SeriesLegend items={colored.map((s) => ({ name: s.name, color: s.color, shape: "square" as const }))} filter={filter} />}
       {width === 0 ? (
         <div style={{ height }} />
       ) : (
@@ -72,7 +77,7 @@ function BarChart({ spec, height = 220 }: { spec: ChartSpec; height?: number }) 
                   const bh = Math.max(1, Math.abs(y(v) - y(0)));
                   return (
                     <g key={j}>
-                      <rect x={left + j * (barW + gap)} y={top} width={barW} height={bh} rx={3} fill={COLORS[j]} opacity={hover == null || hover === i ? 1 : 0.5} />
+                      <rect x={left + j * (barW + gap)} y={top} width={barW} height={bh} rx={3} fill={s.color} opacity={hover == null || hover === i ? 1 : 0.5} />
                       {showValues && (
                         <text x={left + j * (barW + gap) + barW / 2} y={v >= 0 ? top - 4 : top + bh + 11} textAnchor="middle" className="fill-zinc-600 text-[10px] tabular-nums dark:fill-zinc-400">
                           {fmt(v)}
@@ -112,16 +117,6 @@ export function ReportChart({ spec, sourceHref }: { spec: ChartSpec; sourceHref?
           {spec.title}
           {spec.unit && <span className="ml-1 text-xs font-normal text-zinc-500">({spec.unit})</span>}
         </span>
-        {spec.series.length >= 2 && (
-          <span className="flex gap-3 text-xs text-zinc-600 dark:text-zinc-400">
-            {series.map((s) => (
-              <span key={s.name} className="flex items-center gap-1">
-                <span className="inline-block h-2 w-2 rounded-sm" style={{ background: s.color }} />
-                {s.name}
-              </span>
-            ))}
-          </span>
-        )}
       </figcaption>
       {spec.type === "line" ? <LineChart labels={spec.labels} series={series} height={200} decimals={2} /> : <BarChart spec={spec} />}
       {spec.source && (

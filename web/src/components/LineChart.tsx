@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SeriesLegend, useSeriesFilter } from "./SeriesLegend";
 
 export type ChartSeries = { name: string; color: string; values: (number | null)[]; dashed?: boolean; dots?: boolean; connect?: boolean }; // connect: 빈 값(null)을 건너뛰고 선을 이음 (분기 전망 등)
 
@@ -28,11 +29,13 @@ function ticks(min: number, max: number, count = 4) {
 }
 
 // 단일 y축 선 그래프. 마우스를 올리면 해당 시점의 값을 보여줌.
-export function LineChart({ labels, series, height = 200, decimals = 1, domain, onHoverIndex, onPick }: Props) {
+export function LineChart({ labels, series: allSeries, height = 200, decimals = 1, domain, onHoverIndex, onPick }: Props) {
   const format = (v: number) => v.toLocaleString("ko-KR", { maximumFractionDigits: decimals });
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0); // 실제 폭을 잰 뒤에 그림 (휴대폰에서 화면 밖으로 넘치지 않게)
   const [hover, setHover] = useState<number | null>(null);
+  const filter = useSeriesFilter(allSeries.map((s) => s.name)); // 범례를 눌러 계열 골라 보기
+  const series = allSeries.filter((s) => filter.isOn(s.name)); // 축 범위도 보이는 계열로만 계산
 
   useEffect(() => {
     const el = ref.current;
@@ -42,10 +45,12 @@ export function LineChart({ labels, series, height = 200, decimals = 1, domain, 
     return () => ro.disconnect();
   }, []);
 
-  const all = series.flatMap((s) => s.values.filter((v): v is number => v != null));
-  if (labels.length < 2 || all.length === 0) {
+  const values = (list: ChartSeries[]) => list.flatMap((s) => s.values.filter((v): v is number => v != null));
+  if (labels.length < 2 || values(allSeries).length === 0) {
     return <p className="py-6 text-center text-sm text-zinc-500">데이터 없음</p>;
   }
+  const shown = values(series);
+  const all = shown.length ? shown : values(allSeries); // 고른 계열에 값이 없어도 축은 유지
 
   const yt = domain ? ticks(domain[0], domain[1]) : ticks(Math.min(...all), Math.max(...all));
   const lo = Math.min(yt[0], ...all);
@@ -73,20 +78,7 @@ export function LineChart({ labels, series, height = 200, decimals = 1, domain, 
 
   return (
     <div ref={ref} className="relative w-full min-w-0">
-      {series.length >= 2 && (
-        <div className="mb-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
-          {series.map((s) => (
-            <span key={s.name} className="flex items-center gap-1.5">
-              {s.dashed ? (
-                <span className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: s.color }} />
-              ) : (
-                <span className="inline-block h-0.5 w-4 rounded" style={{ background: s.color }} />
-              )}
-              {s.name}
-            </span>
-          ))}
-        </div>
-      )}
+      {allSeries.length >= 2 && <SeriesLegend items={allSeries} filter={filter} />}
       {width === 0 ? (
         <div style={{ height }} />
       ) : (
@@ -159,7 +151,7 @@ export function LineChart({ labels, series, height = 200, decimals = 1, domain, 
           {series.map((s) => (
             <div key={s.name} className="flex items-center gap-1.5 tabular-nums text-zinc-900 dark:text-zinc-100">
               <span className="inline-block h-2 w-2 rounded-full" style={{ background: s.color }} />
-              {series.length >= 2 && <span className="text-zinc-500">{s.name}</span>}
+              {allSeries.length >= 2 && <span className="text-zinc-500">{s.name}</span>}
               {s.values[hover] == null ? "-" : format(s.values[hover]!)}
             </div>
           ))}

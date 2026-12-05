@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SeriesLegend, useSeriesFilter } from "./SeriesLegend";
 import { money, type ArrCompany, type ArrPoint } from "@/lib/aiArr";
 
 const PAD = { top: 10, right: 12, bottom: 22, left: 60 };
@@ -11,11 +12,13 @@ const t = (d: string) => Number(d.slice(0, 4)) + (Number(d.slice(5, 7)) - 0.5) /
 type Hit = { c: ArrCompany; p: ArrPoint };
 
 // 회사별 발표·보도 시점을 점으로 찍고 이은 선 그래프 (x=실제 날짜 간격, y=로그 또는 일반)
-export function ArrChart({ companies, height = 300 }: { companies: ArrCompany[]; height?: number }) {
+export function ArrChart({ companies: allCompanies, height = 300 }: { companies: ArrCompany[]; height?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [log, setLog] = useState(true);
   const [hit, setHit] = useState<Hit | null>(null);
+  const filter = useSeriesFilter(allCompanies.map((c) => c.name)); // 범례를 눌러 회사 골라 보기
+  const companies = allCompanies.filter((c) => filter.isOn(c.name)); // 축 범위도 보이는 회사로만
 
   useEffect(() => {
     const el = ref.current;
@@ -65,13 +68,7 @@ export function ArrChart({ companies, height = 300 }: { companies: ArrCompany[];
 
   return (
     <div ref={ref} className="relative w-full min-w-0">
-      <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 dark:text-zinc-400">
-        {companies.map((c) => (
-          <span key={c.id} className="flex items-center gap-1.5">
-            <span className="inline-block h-2 w-2 rounded-full" style={{ background: c.color }} />
-            {c.name}
-          </span>
-        ))}
+      <SeriesLegend items={allCompanies.map((c) => ({ name: c.name, color: c.color, shape: "dot" as const }))} filter={filter}>
         <span className="ml-auto flex overflow-hidden rounded border border-zinc-200 dark:border-zinc-700">
           {[true, false].map((v) => (
             <button
@@ -83,7 +80,7 @@ export function ArrChart({ companies, height = 300 }: { companies: ArrCompany[];
             </button>
           ))}
         </span>
-      </div>
+      </SeriesLegend>
       {width === 0 ? (
         <div style={{ height }} />
       ) : (
