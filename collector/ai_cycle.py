@@ -132,6 +132,16 @@ def collect_openrouter() -> None:
         _save(f"AI:OR_SHARE:{a}", "OpenRouter", AUTHOR_NAMES.get(a, a), "%", pts)
 
 
+def collect_openrouter_if_new() -> None:
+    """빠른 수집(1시간마다·주말 포함)용: 어제(UTC) 값이 아직 없을 때만 다시 계산"""
+    last = db.select("macro_observations", "select=date&series_id=eq.AI:OR_TOKENS&order=date.desc&limit=1")
+    yesterday = (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat()
+    if last and last[0]["date"] >= yesterday:
+        print(f"OpenRouter: {last[0]['date']}까지 있음, 건너뜀")
+        return
+    collect_openrouter()
+
+
 # ---------- 하이퍼스케일러 CAPEX ----------
 
 def _quarters(facts: list[dict]) -> dict[dt.date, float]:
