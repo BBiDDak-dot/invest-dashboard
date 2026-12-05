@@ -1,7 +1,7 @@
 """AI 사이클 지표 수집 → macro 테이블(series_id 접두어 AI:).
 
 - OpenRouter 토큰 사용량: 공식 Data API(rankings-daily, 2025-01-01부터, 상위 50개 모델+기타의 일별 토큰).
-  OPENROUTER_API_KEY(무료 계정 키도 됨)가 있어야 함. 주(월~일) 단위로 합쳐 저장.
+  OPENROUTER_API_KEY(무료 계정 키도 됨)가 있어야 함. 주(월~일) 단위로 합쳐 그 주 일요일 날짜로 저장.
     AI:OR_TOKENS          주간 총 토큰(조 토큰)
     AI:OR_SHARE:{개발사}   주간 토큰 점유율(%), 최근 8주 상위 개발사 6곳 + 기타
   매번 2025-01-01부터 통째로 다시 계산함(요청 2~3번).
@@ -79,6 +79,11 @@ def _or_rows() -> list[dict]:
     return rows
 
 
+def _sun(monday: dt.date) -> str:
+    """주(월~일)를 끝나는 일요일 날짜로 표시 (월요일로 표시하면 지난주 값이 '멈춘' 것처럼 보임)"""
+    return (monday + dt.timedelta(days=6)).isoformat()
+
+
 def collect_openrouter() -> None:
     if not OR_KEY:
         print("OPENROUTER_API_KEY 없음 → OpenRouter 토큰 건너뜀")
@@ -99,7 +104,7 @@ def collect_openrouter() -> None:
     if not weeks:
         raise RuntimeError("OpenRouter 데이터 없음")
     _save("AI:OR_TOKENS", "OpenRouter", "OpenRouter 주간 토큰 사용량", "조 토큰/주",
-          {w.isoformat(): week_tok[w] / 1e12 for w in weeks})
+          {_sun(w): week_tok[w] / 1e12 for w in weeks})
 
     recent = defaultdict(float)
     for w in weeks[-8:]:
@@ -118,7 +123,7 @@ def collect_openrouter() -> None:
                 t = sum(v for k, v in week_author[w].items() if k not in top)
             else:
                 t = week_author[w].get(a, 0.0)
-            pts[w.isoformat()] = t / week_tok[w] * 100
+            pts[_sun(w)] = t / week_tok[w] * 100
         _save(f"AI:OR_SHARE:{a}", "OpenRouter", AUTHOR_NAMES.get(a, a), "%", pts)
 
 

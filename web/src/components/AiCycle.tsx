@@ -69,7 +69,7 @@ export function OpenRouterCards({ rows }: { rows: MacroRow[] }) {
   const last = tokens.history.at(-1);
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Box title="주간 토큰 사용량 (조 토큰)" date={last && `${last.date} 주`}>
+      <Box title="주간 토큰 사용량 (조 토큰)" date={last && `${last.date}까지 1주`}>
         <div className="mb-2 text-xl font-semibold tabular-nums">
           {num(last?.value, 2)} <span className="text-xs font-normal text-zinc-500">조 토큰/주</span>
           <Pct v={change(tokens, 4)} label="4주" />
@@ -77,7 +77,7 @@ export function OpenRouterCards({ rows }: { rows: MacroRow[] }) {
         </div>
         <LineChart labels={tokens.history.map((h) => h.date)} series={[{ name: "주간 토큰", color: "var(--series-1)", values: tokens.history.map((h) => h.value) }]} height={240} decimals={2} />
       </Box>
-      <Box title="개발사별 토큰 점유율 (%)" date={labels.at(-1) && `${labels.at(-1)} 주`}>
+      <Box title="개발사별 토큰 점유율 (%)" date={labels.at(-1) && `${labels.at(-1)}까지 1주`}>
         <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {shares.map((s, i) => (
             <span key={s.series_id} className="tabular-nums">
@@ -163,7 +163,7 @@ function ShareBox({ rows, prefix, title }: { rows: MacroRow[]; prefix: string; t
   const { labels, values } = align(shares);
   const color = (s: MacroRow, i: number) => (s.series_id.endsWith(":other") ? OTHER : COLORS[i % COLORS.length]);
   return (
-    <Box title={title} date={labels.at(-1) && `${labels.at(-1)} 주`}>
+    <Box title={title} date={labels.at(-1) && `${labels.at(-1)}까지 1주`}>
       <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {shares.map((s, i) => (
           <span key={s.series_id} className="tabular-nums">
@@ -195,7 +195,7 @@ function SingleBox({ row, title, unit, decimals, back, dateFmt, prefix = "" }: {
 }
 
 const ym = (d: string) => d.slice(0, 7);
-const wk = (d: string) => `${d} 주`;
+const wk = (d: string) => `${d}까지 1주`;
 
 // 차이(%p)
 function pp(row: MacroRow | undefined, back: number) {
