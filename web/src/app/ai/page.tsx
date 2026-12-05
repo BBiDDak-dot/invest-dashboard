@@ -16,13 +16,12 @@ export default async function AiPage() {
           수요를 보여주는 표본이고, 토큰 수는 모델마다 토크나이저가 달라 개발사 간 비교는 대략적임. 2025-01부터. Source: OpenRouter (openrouter.ai/rankings), CC BY 4.0.
         </p>
       </Card>
-      <Card title="기업 AI 도입·지출: Ramp AI Index">
+      <Card title="기업 AI 토큰: Ramp AI Index">
         <RampCards rows={rows} />
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-          법인카드·지출관리 회사 Ramp의 미국 고객사(8.5만여 곳, 주로 중소·중견기업) 카드·청구서 결제를 집계한 값. 도입률은 그달 AI 제품·서비스에 돈을 낸 기업 비율(무료 사용·개인 결제는
-          안 잡혀 실제보다 낮게 나옴), 1인당 지출은 AI에 돈을 쓰는 기업만 대상. 토큰 지표는 기업이 OpenAI·Anthropic 등 API에 낸 사용량 기반 청구(2025-01~, 토~금 주간)로,
-          위 OpenRouter(개발자 중개 트래픽)와 달리 기업 직접 계약 쪽을 보여줌. 토큰 지출·사용량은 Ramp가 정한 지수라 절대 금액·토큰 수가 아니라 흐름(증감)만 비교 가능함.
-          단가는 입력·출력·캐시 토큰을 합친 평균(할인 반영). Source: Ramp Economics Lab (ramp.com/data/ai-index).
+          법인카드·지출관리 회사 Ramp의 미국 고객사가 OpenAI·Anthropic 등 API에 직접 낸 사용량 기반 청구를 집계한 값(2025-01~). 위 OpenRouter(개발자 중개 트래픽)와 달리 기업
+          직접 계약 쪽을 보여줌. 모델별 사용량은 Ramp가 정한 지수(토~금 주간)라 실제 토큰 수가 아니라 흐름(증감)과 모델 간 비중만 비교 가능하고, 위쪽 버튼으로 점유율로 바꿔 볼 수
+          있음. 단가는 입력·출력·캐시 토큰을 합친 일별 평균(할인 반영). Source: Ramp Economics Lab (ramp.com/data/ai-index).
         </p>
       </Card>
       <Card title="AI 매출: 대표 AI 기업 5곳 ARR(연환산 매출)">
