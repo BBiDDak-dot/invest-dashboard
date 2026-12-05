@@ -24,7 +24,7 @@ def collect_fred(start: dt.date) -> None:
     for sid, name, unit, units in FRED_SERIES:
         # pc1(전년 대비)은 FRED 변환을 쓰지 않고 원지수로 직접 계산함.
         # FRED 변환은 1년 전 값이 빠지면 결측(.)이 됨 → 2025-10 CPI 미발표(셧다운)로 2026-10이 비었음
-        fetch_start = start - dt.timedelta(days=400) if units == "pc1" else start
+        fetch_start = start - dt.timedelta(days=400 if units == "pc1" else 40 if units == "diff" else 0)
         params = {"series_id": sid, "api_key": key, "file_type": "json", "observation_start": fetch_start.isoformat()}
         r = requests.get("https://api.stlouisfed.org/fred/series/observations", params=params, timeout=30)
         r.raise_for_status()
@@ -33,6 +33,15 @@ def collect_fred(start: dt.date) -> None:
         raw = [(o["date"], float(o["value"])) for o in r.json()["observations"] if o["value"] != "."]  # 결측치 제외
         if units == "pc1":
             raw = [(d, v) for d, v in yoy_monthly(raw) if d >= start.isoformat()]
+        elif units == "diff":
+            # 직전 관측치 대비 증감. 비농업 고용은 천 명 단위로 옴 (빠진 달이 있으면 그 다음 달은 두 달치 증감이라 뺌)
+            raw = [
+                (d, round(v - pv, 1))
+                for (pd, pv), (d, v) in zip(raw, raw[1:])
+                if _add_months(pd, 1) == d and d >= start.isoformat()
+            ]
+        elif units == "k":
+            raw = [(d, round(v / 1000, 1)) for d, v in raw]
         db.upsert("macro_observations", [{"series_id": series_id, "date": d, "value": v} for d, v in raw])
 
 

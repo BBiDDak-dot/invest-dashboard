@@ -8,7 +8,7 @@ type Meaning = {
   // 이 정도 넘게 움직여야 상승/하락으로 봄 (abs=같은 단위 차이, pct=변화율 %)
   threshold: { abs: number } | { pct: number };
   // 수준 자체가 의미 있는 지표 (예: PMI 50, 공포탐욕 25/75)
-  level?: (v: number) => string | null;
+  level?: (v: number, history: MacroObservation[]) => string | null;
 };
 
 const fearGreedLevel = (v: number) =>
@@ -71,7 +71,48 @@ const tanker: Meaning = {
   threshold: { pct: 15 },
 };
 
+const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+// 샴 룰: 실업률 3개월 평균이 직전 12개월 중 3개월 평균 최저치보다 0.5%p 이상 높으면 침체 초입 신호
+function sahm(history: MacroObservation[]): number | null {
+  const v = history.map((h) => h.value).filter((x): x is number => x != null);
+  if (v.length < 15) return null;
+  const ma = v.map((_, i) => (i >= 2 ? avg(v.slice(i - 2, i + 1)) : null));
+  const now = ma.at(-1)!;
+  const prior = ma.slice(-13, -1).filter((x): x is number => x != null);
+  return now - Math.min(...prior);
+}
+
 const MEANINGS: Record<string, Meaning> = {
+  "FRED:UNRATE": {
+    up: "고용 둔화 → 소비 약화·경기 둔화 우려, 연준 금리 인하 기대 강화(채권 우호). 빠르게 오르면 침체 신호",
+    down: "고용 탄탄 → 소비·경기 양호. 너무 낮으면 임금 상승으로 물가 압력, 금리 인하 여지 축소",
+    threshold: { abs: 0.2 },
+    level: (_, h) => {
+      const s = sahm(h);
+      if (s == null) return null;
+      const t = `샴 룰 ${s >= 0 ? "+" : ""}${s.toFixed(2)}%p`;
+      return s >= 0.5 ? `${t}: 0.5 이상, 과거엔 경기 침체 초입이었음` : s >= 0.3 ? `${t}: 침체 신호(0.5)에 가까워지는 중` : `${t}: 침체 신호(0.5) 아래`;
+    },
+  },
+  "FRED:PAYEMS": {
+    up: "월간 고용 증가 폭 확대 → 경기 재가속, 금리 인하 기대 후퇴",
+    down: "월간 고용 증가 폭 축소 → 경기 둔화, 금리 인하 기대 강화. 마이너스가 이어지면 침체 신호",
+    threshold: { abs: 50 },
+    level: (_, h) => {
+      const v = h.map((x) => x.value).filter((x): x is number => x != null).slice(-3);
+      if (v.length < 3) return null;
+      const a = avg(v);
+      const t = `최근 3개월 평균 ${a >= 0 ? "+" : ""}${Math.round(a)}천 명`;
+      return a < 0 ? `${t}: 고용 감소, 침체 신호` : a < 50 ? `${t}: 둔화 (인구 증가를 겨우 따라가는 수준 이하)` : a < 150 ? `${t}: 완만한 증가` : `${t}: 강한 고용`;
+    },
+  },
+  "FRED:ICSA": {
+    up: "해고 증가 → 고용 둔화가 시작되는 선행 신호. 주간 지표라 가장 빨리 반응함",
+    down: "해고 감소 → 고용 시장 탄탄",
+    threshold: { pct: 10 },
+    level: (v) => (v >= 300 ? "30만 건 이상: 과거 경기 둔화기 수준" : v < 250 ? "25만 건 미만: 해고가 적은 안정 구간" : null),
+  },
   "SHIP:BDI": dryBulk,
   "SHIP:BCI": dryBulk,
   "SHIP:SCFI": container,
@@ -163,7 +204,7 @@ export function getTrend(seriesId: string, history: MacroObservation[]): Trend |
   const m = MEANINGS[seriesId];
   const last = history.at(-1);
   if (!m || !last || last.value === null) return null;
-  const level = m.level ? m.level(last.value) : null;
+  const level = m.level ? m.level(last.value, history) : null;
   const t = new Date(last.date).getTime();
   const days = (d: string) => (t - new Date(d).getTime()) / 86400_000;
   // 3개월 전 이전의 가장 가까운 값. 이력이 짧으면 가장 오래된 값
