@@ -1,7 +1,7 @@
 """AI 사이클 지표 수집 → macro 테이블(series_id 접두어 AI:).
 
 - OpenRouter 토큰 사용량: 공식 Data API(rankings-daily, 2025-01-01부터, 상위 50개 모델+기타의 일별 토큰).
-  OPENROUTER_API_KEY(무료 계정 키도 됨)가 있어야 함. 주(월~일) 단위로 합쳐 저장.
+  OPENROUTER_API_KEY(무료 계정 키도 됨)가 있어야 함. 주(월~일) 단위로 합쳐 그 주 일요일 날짜로 저장.
     AI:OR_TOKENS          주간 총 토큰(조 토큰)
     AI:OR_SHARE:{개발사}   주간 토큰 점유율(%), 최근 8주 상위 개발사 6곳 + 기타
   매번 2025-01-01부터 통째로 다시 계산함(요청 2~3번).
@@ -32,11 +32,12 @@ import db
 OR_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 OR_URL = "https://openrouter.ai/api/v1/datasets/rankings-daily"
 OR_START = dt.date(2025, 1, 1)
-OR_TOP = 6
+OR_TOP = 7  # 개발사 선 개수(기타 제외)
+OR_ALWAYS = ["openai", "anthropic", "google"]  # 순위와 상관없이 항상 따로 보여줄 개발사
 AUTHOR_NAMES = {
     "openai": "OpenAI", "anthropic": "Anthropic", "google": "Google", "x-ai": "xAI", "deepseek": "DeepSeek",
     "qwen": "Qwen(알리바바)", "meta-llama": "Meta", "mistralai": "Mistral", "moonshotai": "Moonshot(Kimi)",
-    "z-ai": "Zhipu(GLM)", "minimax": "MiniMax", "other": "기타",
+    "z-ai": "Zhipu(GLM)", "minimax": "MiniMax", "tencent": "Tencent", "nvidia": "NVIDIA", "other": "기타",
 }
 
 SEC_HEADERS = {"User-Agent": "invest-dashboard admin@example.com"}
@@ -78,6 +79,11 @@ def _or_rows() -> list[dict]:
     return rows
 
 
+def _sun(monday: dt.date) -> str:
+    """주(월~일)를 끝나는 일요일 날짜로 표시 (월요일로 표시하면 지난주 값이 '멈춘' 것처럼 보임)"""
+    return (monday + dt.timedelta(days=6)).isoformat()
+
+
 def collect_openrouter() -> None:
     if not OR_KEY:
         print("OPENROUTER_API_KEY 없음 → OpenRouter 토큰 건너뜀")
@@ -98,13 +104,17 @@ def collect_openrouter() -> None:
     if not weeks:
         raise RuntimeError("OpenRouter 데이터 없음")
     _save("AI:OR_TOKENS", "OpenRouter", "OpenRouter 주간 토큰 사용량", "조 토큰/주",
-          {w.isoformat(): week_tok[w] / 1e12 for w in weeks})
+          {_sun(w): week_tok[w] / 1e12 for w in weeks})
 
     recent = defaultdict(float)
     for w in weeks[-8:]:
         for a, t in week_author[w].items():
             recent[a] += t
-    top = [a for a, _ in sorted(recent.items(), key=lambda x: -x[1]) if a != "other"][:OR_TOP]
+    ranked = [a for a, _ in sorted(recent.items(), key=lambda x: -x[1]) if a != "other"]
+    total8 = sum(recent.values()) or 1
+    print("OpenRouter 최근 8주 점유율: " + ", ".join(f"{a} {recent[a] / total8 * 100:.1f}%" for a in ranked[:12]), flush=True)
+    top = [a for a in OR_ALWAYS if a in recent]
+    top += [a for a in ranked if a not in top][: OR_TOP - len(top)]
     db.delete("macro_series", "series_id=like.AI:OR_SHARE:*")  # 순위가 바뀌면 빠진 개발사도 지움
     for a in top + ["other"]:
         pts = {}
@@ -113,7 +123,7 @@ def collect_openrouter() -> None:
                 t = sum(v for k, v in week_author[w].items() if k not in top)
             else:
                 t = week_author[w].get(a, 0.0)
-            pts[w.isoformat()] = t / week_tok[w] * 100
+            pts[_sun(w)] = t / week_tok[w] * 100
         _save(f"AI:OR_SHARE:{a}", "OpenRouter", AUTHOR_NAMES.get(a, a), "%", pts)
 
 
