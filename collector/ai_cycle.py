@@ -32,11 +32,12 @@ import db
 OR_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 OR_URL = "https://openrouter.ai/api/v1/datasets/rankings-daily"
 OR_START = dt.date(2025, 1, 1)
-OR_TOP = 6
+OR_TOP = 7  # 개발사 선 개수(기타 제외)
+OR_ALWAYS = ["openai", "anthropic", "google"]  # 순위와 상관없이 항상 따로 보여줄 개발사
 AUTHOR_NAMES = {
     "openai": "OpenAI", "anthropic": "Anthropic", "google": "Google", "x-ai": "xAI", "deepseek": "DeepSeek",
     "qwen": "Qwen(알리바바)", "meta-llama": "Meta", "mistralai": "Mistral", "moonshotai": "Moonshot(Kimi)",
-    "z-ai": "Zhipu(GLM)", "minimax": "MiniMax", "other": "기타",
+    "z-ai": "Zhipu(GLM)", "minimax": "MiniMax", "tencent": "Tencent", "nvidia": "NVIDIA", "other": "기타",
 }
 
 SEC_HEADERS = {"User-Agent": "invest-dashboard admin@example.com"}
@@ -104,7 +105,11 @@ def collect_openrouter() -> None:
     for w in weeks[-8:]:
         for a, t in week_author[w].items():
             recent[a] += t
-    top = [a for a, _ in sorted(recent.items(), key=lambda x: -x[1]) if a != "other"][:OR_TOP]
+    ranked = [a for a, _ in sorted(recent.items(), key=lambda x: -x[1]) if a != "other"]
+    total8 = sum(recent.values()) or 1
+    print("OpenRouter 최근 8주 점유율: " + ", ".join(f"{a} {recent[a] / total8 * 100:.1f}%" for a in ranked[:12]), flush=True)
+    top = [a for a in OR_ALWAYS if a in recent]
+    top += [a for a in ranked if a not in top][: OR_TOP - len(top)]
     db.delete("macro_series", "series_id=like.AI:OR_SHARE:*")  # 순위가 바뀌면 빠진 개발사도 지움
     for a in top + ["other"]:
         pts = {}
