@@ -16,6 +16,7 @@
     AI:RAMP_PEPM:{MEDIAN|TOP10|TOP1}  AI 쓰는 기업의 직원 1인당 월 AI 지출($), 중앙값·상위 10%·상위 1%
     AI:RAMP_TSPEND / AI:RAMP_TVOL     기업 API 토큰 지출·사용량 지수(Ramp 자체 지수, 상대값)
     AI:RAMP_TSPEND_SHARE:{개발사} / AI:RAMP_TVOL_SHARE:{개발사}  개발사별 점유율(%)
+    AI:RAMP_MODEL:{순위-모델}  모델별 토큰 사용량 지수(최근 4주 상위 8개 + 99-other)
     AI:RAMP_PRICE:{blend|openai|anthropic}  100만 토큰당 평균 단가($, 입력·출력·캐시 합산, 주 평균)
 """
 
@@ -262,6 +263,7 @@ RAMP_TOKEN = "https://ramp.com/data/ai-index/token-data/{}"
 RAMP_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
                 "Accept-Language": "en-US,en;q=0.9"}
 RAMP_VENDORS = {"OpenAI": "openai", "Anthropic": "anthropic", "xAI": "xai", "DeepSeek": "deepseek", "Mistral AI": "mistral"}
+RAMP_TOP_MODELS = 8  # 모델별 차트에 따로 그릴 모델 수(나머지는 기타)
 RAMP_MAKERS = {"anthropic": "Anthropic", "openai": "OpenAI", "google": "Google", "xai": "xAI"}  # 나머지는 기타
 
 
@@ -334,6 +336,24 @@ def collect_ramp() -> None:
         for key, name in [*RAMP_MAKERS.items(), ("other", "기타")]:
             _save(f"AI:RAMP_{sid}_SHARE:{key}", src, name, "%", {w: by[w].get(key, 0.0) / totals[w] * 100 for w in weeks if totals[w]})
         print(f"[Ramp] {label}: {len(weeks)}주 (~{weeks[-1]}), Anthropic {by[weeks[-1]]['anthropic'] / totals[weeks[-1]] * 100:.1f}%", flush=True)
+
+    # 모델별 토큰 사용량 (Ramp "Top AI Models" 차트): 최근 4주 상위 모델 + 기타, 지수 그대로 저장(점유율은 화면에서 계산)
+    model: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    for x in rows:
+        if x.get("metric_key") == "token_volume" and x.get("dimension_type") == "model" and _num(x.get("metric_value")) is not None:
+            model[x.get("series_label") or x["series_key"]][x["period_end"]] += x["metric_value"]
+    mweeks = sorted({w for v in model.values() for w in v})
+    if mweeks:
+        recent4 = {m: sum(v.get(w, 0.0) for w in mweeks[-4:]) for m, v in model.items()}
+        top = [m for m, _ in sorted(recent4.items(), key=lambda x: -x[1])][:RAMP_TOP_MODELS]
+        db.delete("macro_series", "series_id=like.AI:RAMP_MODEL:*")
+        for rank, m in enumerate(top):
+            key = re.sub(r"[^a-z0-9]+", "-", m.lower()).strip("-")
+            _save(f"AI:RAMP_MODEL:{rank:02d}-{key}", src, m, "지수", {w: model[m].get(w, 0.0) for w in mweeks})
+        _save("AI:RAMP_MODEL:99-other", src, f"기타 {len(model) - len(top)}개", "지수",
+              {w: sum(v.get(w, 0.0) for m, v in model.items() if m not in top) for w in mweeks})
+        tot = [sum(v.get(w, 0.0) for v in model.values()) for w in mweeks[-2:]]
+        print(f"[Ramp] 모델별 사용량: {len(model)}개 모델, {len(mweeks)}주, 상위 {', '.join(top)}; 최근 주 {(tot[-1] / tot[0] - 1) * 100:+.1f}%", flush=True)
 
     prices = requests.get(RAMP_TOKEN.format("tokenPrices"), headers=RAMP_HEADERS, timeout=(10, 90)).json()
     acc: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
