@@ -298,7 +298,8 @@ def collect_ramp() -> None:
         by: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
         for x in rows:
             if x.get("metric_key") == metric and x.get("dimension_type") == "maker" and _num(x.get("metric_value")) is not None:
-                by[x["period_end"]][RAMP_MAKERS.get(x["series_key"], "other")] += x["metric_value"]
+                k = x["series_key"] if x["series_key"] in RAMP_MAKERS else "other"
+                by[x["period_end"]][k] += x["metric_value"]
         weeks = sorted(by)
         if not weeks:
             raise RuntimeError(f"Ramp {metric} 없음")

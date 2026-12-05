@@ -153,3 +153,102 @@ export function TsmcCard({ rows }: { rows: MacroRow[] }) {
     </div>
   );
 }
+
+// 개발사별 점유율 선 그래프 (기타는 회색, 마지막 값 큰 순)
+function ShareBox({ rows, prefix, title }: { rows: MacroRow[]; prefix: string; title: string }) {
+  const shares = rows
+    .filter((r) => r.series_id.startsWith(prefix))
+    .sort((a, b) => (a.series_id.endsWith(":other") ? 1 : b.series_id.endsWith(":other") ? -1 : (b.history.at(-1)?.value ?? 0) - (a.history.at(-1)?.value ?? 0)));
+  if (!shares.length) return null;
+  const { labels, values } = align(shares);
+  const color = (s: MacroRow, i: number) => (s.series_id.endsWith(":other") ? OTHER : COLORS[i % COLORS.length]);
+  return (
+    <Box title={title} date={labels.at(-1) && `${labels.at(-1)} 주`}>
+      <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {shares.map((s, i) => (
+          <span key={s.series_id} className="tabular-nums">
+            <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: color(s, i) }} />
+            {s.name} {num(s.history.at(-1)?.value, 1)}%
+          </span>
+        ))}
+      </div>
+      <LineChart labels={labels} series={shares.map((s, i) => ({ name: s.name, color: color(s, i), values: values[i] }))} height={240} decimals={1} domain={[0, 100]} />
+    </Box>
+  );
+}
+
+// 단일 시계열: 큰 숫자 + 변화 + 선 그래프
+function SingleBox({ row, title, unit, decimals, back, dateFmt, prefix = "" }: {
+  row?: MacroRow; title: string; unit: string; decimals: number; back: [number, string][]; dateFmt: (d: string) => string; prefix?: string;
+}) {
+  if (!row) return null;
+  const last = row.history.at(-1);
+  return (
+    <Box title={title} date={last && dateFmt(last.date)}>
+      <div className="mb-2 text-xl font-semibold tabular-nums">
+        {prefix}{num(last?.value, decimals)} <span className="text-xs font-normal text-zinc-500">{unit}</span>
+        {back.map(([n, l]) => <Pct key={l} v={change(row, n)} label={l} />)}
+      </div>
+      <LineChart labels={row.history.map((h) => h.date)} series={[{ name: row.name, color: "var(--series-1)", values: row.history.map((h) => h.value) }]} height={220} decimals={decimals} />
+    </Box>
+  );
+}
+
+const ym = (d: string) => d.slice(0, 7);
+const wk = (d: string) => `${d} 주`;
+
+// 차이(%p)
+function pp(row: MacroRow | undefined, back: number) {
+  const h = row?.history ?? [];
+  const a = h.at(-1)?.value;
+  const b = h.at(-1 - back)?.value;
+  return a != null && b != null ? a - b : null;
+}
+
+export function RampCards({ rows }: { rows: MacroRow[] }) {
+  const adopt = find(rows, "AI:RAMP_ADOPT");
+  if (!adopt) return <Empty>Ramp AI Index 데이터 없음. 다음 수집(AI 지표) 때 채워짐.</Empty>;
+  const vendors = ["AI:RAMP_ADOPT:anthropic", "AI:RAMP_ADOPT:openai", "AI:RAMP_ADOPT:xai"].map((id) => find(rows, id)).filter((r): r is MacroRow => !!r);
+  const adoptRows = [adopt, ...vendors];
+  const { labels, values } = align(adoptRows);
+  const prices = ["AI:RAMP_PRICE:blend", "AI:RAMP_PRICE:openai", "AI:RAMP_PRICE:anthropic"].map((id) => find(rows, id)).filter((r): r is MacroRow => !!r);
+  const pa = align(prices);
+  const d1 = pp(adopt, 1);
+  const d12 = pp(adopt, 12);
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Box title="AI 유료 도입 기업 비율 (%)" date={ym(adopt.history.at(-1)!.date)}>
+        <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          {adoptRows.map((s, i) => (
+            <span key={s.series_id} className="tabular-nums">
+              <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i] }} />
+              {i === 0 ? "전체" : s.name} {num(s.history.at(-1)?.value, 1)}%
+            </span>
+          ))}
+          {d1 != null && <span className="text-zinc-500">전체 전월 대비 {d1 >= 0 ? "+" : ""}{num(d1, 1)}%p · 1년 {d12 != null && (d12 >= 0 ? "+" : "")}{num(d12, 1)}%p</span>}
+        </div>
+        <LineChart labels={labels.map(ym)} series={adoptRows.map((s, i) => ({ name: i === 0 ? "전체" : s.name, color: COLORS[i], values: values[i] }))} height={240} decimals={1} />
+      </Box>
+      <SingleBox row={find(rows, "AI:RAMP_SPEND_SHARE")} title="AI 지출 비중: 급여 제외 기업 지출 중 (%)" unit="%" decimals={2} back={[]} dateFmt={ym} />
+      <SingleBox row={find(rows, "AI:RAMP_PEPM:MEDIAN")} title="직원 1인당 월 AI 지출: 중앙값 기업 ($)" unit="$/인·월" decimals={2} back={[[12, "1년"]]} dateFmt={ym} prefix="$" />
+      <SingleBox row={find(rows, "AI:RAMP_PEPM:TOP10")} title="직원 1인당 월 AI 지출: 상위 10% 기업 ($)" unit="$/인·월" decimals={0} back={[[12, "1년"]]} dateFmt={ym} prefix="$" />
+      <SingleBox row={find(rows, "AI:RAMP_TSPEND")} title="기업 API 토큰 지출 지수" unit="(상대값)" decimals={1} back={[[4, "4주"], [52, "1년"]]} dateFmt={wk} />
+      <SingleBox row={find(rows, "AI:RAMP_TVOL")} title="기업 API 토큰 사용량 지수" unit="(상대값)" decimals={1} back={[[4, "4주"], [52, "1년"]]} dateFmt={wk} />
+      <ShareBox rows={rows} prefix="AI:RAMP_TSPEND_SHARE:" title="개발사별 토큰 지출 점유율 (%)" />
+      <ShareBox rows={rows} prefix="AI:RAMP_TVOL_SHARE:" title="개발사별 토큰 사용량 점유율 (%)" />
+      {prices.length > 0 && (
+        <Box title="100만 토큰당 평균 단가 ($)" date={pa.labels.at(-1) && wk(pa.labels.at(-1)!)} wide>
+          <div className="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            {prices.map((s, i) => (
+              <span key={s.series_id} className="tabular-nums">
+                <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: COLORS[i] }} />
+                {s.name} ${num(s.history.at(-1)?.value, 2)}
+              </span>
+            ))}
+          </div>
+          <LineChart labels={pa.labels} series={prices.map((s, i) => ({ name: s.name, color: COLORS[i], values: pa.values[i] }))} height={220} decimals={2} />
+        </Box>
+      )}
+    </div>
+  );
+}
