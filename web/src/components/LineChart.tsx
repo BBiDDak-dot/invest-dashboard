@@ -13,6 +13,7 @@ type Props = {
   domain?: [number, number]; // y축 범위 고정 (예: 공포탐욕지수 0~100)
   onHoverIndex?: (i: number) => void; // 가리키거나 탭한 시점(클라이언트 컴포넌트에서만 넘김)
   onPick?: (i: number, pointerType: string) => void; // 클릭/탭한 시점
+  tipNote?: (seriesName: string, i: number, value: number) => string | null; // 툴팁 값 옆 보조 표시(예: PBR 배수)
 };
 
 const PAD = { top: 8, right: 8, bottom: 22, left: 56 };
@@ -29,7 +30,7 @@ function ticks(min: number, max: number, count = 4) {
 }
 
 // 단일 y축 선 그래프. 마우스를 올리면 해당 시점의 값을 보여줌.
-export function LineChart({ labels, series: allSeries, height = 200, decimals = 1, domain, onHoverIndex, onPick }: Props) {
+export function LineChart({ labels, series: allSeries, height = 200, decimals = 1, domain, onHoverIndex, onPick, tipNote }: Props) {
   const format = (v: number) => v.toLocaleString("ko-KR", { maximumFractionDigits: decimals });
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0); // 실제 폭을 잰 뒤에 그림 (휴대폰에서 화면 밖으로 넘치지 않게)
@@ -153,6 +154,10 @@ export function LineChart({ labels, series: allSeries, height = 200, decimals = 
               <span className="inline-block h-2 w-2 rounded-full" style={{ background: s.color }} />
               {allSeries.length >= 2 && <span className="text-zinc-500">{s.name}</span>}
               {s.values[hover] == null ? "-" : format(s.values[hover]!)}
+              {tipNote && s.values[hover] != null && (() => {
+                const note = tipNote(s.name, hover, s.values[hover]!);
+                return note ? <span className="text-zinc-500">({note})</span> : null;
+              })()}
             </div>
           ))}
         </div>

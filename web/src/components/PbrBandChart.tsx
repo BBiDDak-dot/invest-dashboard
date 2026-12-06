@@ -42,7 +42,7 @@ export function PbrBandChart({ band, name }: { band: PbrBand | null; name: strin
           </div>
         ))}
       </div>
-      <PbrBandPlot labels={band.labels} series={series} name={name} />
+      <PbrBandPlot labels={band.labels} series={series} name={name} bps={band.fwdBps} />
       <p className="text-xs leading-relaxed text-zinc-500">
         {fwd ? (
           <>

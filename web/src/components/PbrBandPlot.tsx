@@ -21,7 +21,8 @@ export function newsLinks(name: string, date: string) {
 }
 
 // PBR 밴드 차트 + 가리킨 시점의 기사 검색 링크. PC는 클릭하면 바로 네이버 검색, 휴대폰은 탭으로 시점을 고른 뒤 아래 링크를 누름.
-export function PbrBandPlot({ labels, series, name }: { labels: string[]; series: ChartSeries[]; name: string }) {
+// 툴팁에 주가와 함께 그 시점 PBR 배수(주가÷BPS)를 보여줌. 밴드 선은 이름이 곧 배수라 그대로 둠.
+export function PbrBandPlot({ labels, series, name, bps }: { labels: string[]; series: ChartSeries[]; name: string; bps: (number | null)[] }) {
   const [sel, setSel] = useState(labels.length - 1);
   const date = labels[sel];
   const links = date ? newsLinks(name, date) : null;
@@ -32,6 +33,7 @@ export function PbrBandPlot({ labels, series, name }: { labels: string[]; series
         series={series}
         height={460}
         decimals={0}
+        tipNote={(s, i, v) => (s === "주가" && bps[i] ? `${(v / bps[i]!).toFixed(2)}x` : null)}
         onHoverIndex={setSel}
         onPick={(i, type) => {
           if (type === "mouse" && labels[i]) window.open(newsLinks(name, labels[i]).naver, "_blank", "noopener");
