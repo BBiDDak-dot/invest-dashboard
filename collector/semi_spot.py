@@ -34,11 +34,13 @@ ITEMS = [
     ("TLC256", "NAND 256Gb TLC 웨이퍼", "256Gb TLC", "$/개(다이 환산)"),
 ]
 SERIES_IDS = [f"AI:SEMI:{k}" for k, *_ in ITEMS]
+DEBUG_NAMES: set | None = None  # 백필 때 표의 DDR5 품목명을 모아 출력(이름 바뀐 품목 찾기용)
 MONTHS = {m: i for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", "", s).lower()
+    # 예전 표는 "16G"처럼 b 없이 쓴 때가 있어 "16gb"→"16g"로 맞춤
+    return re.sub(r"(\d)gb", r"\1g", re.sub(r"\s+", "", s).lower())
 
 
 def _text(cell: str) -> str:
@@ -68,6 +70,8 @@ def parse(page: str) -> dict[str, tuple[str, float]]:
                     break
             if len(nums) < 5:  # 고가·저가·세션 고가·세션 저가·세션 평균
                 continue
+            if name.startswith("ddr5") and DEBUG_NAMES is not None:
+                DEBUG_NAMES.add(cells[0])
             for key, _, label, _ in ITEMS:
                 if key not in out and name.startswith(_norm(label)):
                     out[key] = (date, nums[4])
@@ -119,7 +123,10 @@ def backfill() -> None:
     stamps = [x[0] for x in r.json()[1:]]
     print(f"[반도체 현물가 백필] 저장본 {len(stamps)}개 ({stamps[0][:8] if stamps else '-'}~{stamps[-1][:8] if stamps else '-'})", flush=True)
     _ensure_series()
-    done = {r["date"] for r in db.select("macro_observations", "select=date&series_id=eq.AI:SEMI:DDR4_8G&limit=10000")}
+    global DEBUG_NAMES
+    DEBUG_NAMES = set()
+    # DDR5 칩 값이 있는 주를 다 된 주로 봄(예전 저장본은 DDR5 칩 이름이 달라 빠졌던 주를 다시 읽게)
+    done = {r["date"] for r in db.select("macro_observations", "select=date&series_id=eq.AI:SEMI:DDR5_16G&limit=10000")}
     # 아카이브가 느리고 자주 막혀서 주 1개만(모듈·웨이퍼는 원래 주간). 최근부터, 이미 값이 있는 주는 건너뜀(이어서 실행 가능)
     week = lambda d: dt.date(int(d[:4]), int(d[4:6]), int(d[6:8])).isocalendar()[:2]
     done_weeks = {week(d.replace("-", "")) for d in done}
@@ -166,3 +173,4 @@ def backfill() -> None:
     for k, pts in acc.items():
         print(f"[반도체 현물가 백필] {k}: 이번에 {len(pts)}개" + (f" {min(pts)}~{max(pts)}" if pts else ""))
     print(f"[반도체 현물가 백필] 실패한 저장본 {fails}개")
+    print(f"[반도체 현물가 백필] 표에 나온 DDR5 품목명: {sorted(DEBUG_NAMES)}")
