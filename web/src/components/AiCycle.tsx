@@ -214,3 +214,55 @@ function RampModelBox({ rows }: { rows: MacroRow[] }) {
     </Box>
   );
 }
+
+// DRAMeXchange 메모리 현물가(세션 평균, $): 품목별 작은 선 차트 + 최신값·직전 대비·고점
+const SEMI_GROUPS: { title: string; keys: string[] }[] = [
+  { title: "DRAM 모듈", keys: ["RDIMM5_32", "UDIMM5_16", "UDIMM4_16"] },
+  { title: "DRAM 칩", keys: ["DDR5_16G", "DDR4_16G", "DDR4_8G", "GDDR6_8G"] },
+  { title: "NAND 웨이퍼", keys: ["TLC512", "TLC256"] },
+];
+const md = (d: string) => `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
+
+export function SemiSpotCards({ rows }: { rows: MacroRow[] }) {
+  if (!rows.some((r) => r.series_id.startsWith("AI:SEMI:"))) return <Empty>반도체 현물가 데이터 없음. 다음 수집(반도체 현물가) 때 채워짐.</Empty>;
+  return (
+    <div className="space-y-4">
+      {SEMI_GROUPS.map((g) => {
+        const items = g.keys.map((k) => find(rows, `AI:SEMI:${k}`)).filter((r): r is MacroRow => !!r && r.history.length > 0);
+        if (!items.length) return null;
+        return (
+          <div key={g.title}>
+            <div className="mb-2 text-xs font-medium text-zinc-500">{g.title}</div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {items.map((s, i) => (
+                <SemiBox key={s.series_id} row={s} color={COLORS[i % COLORS.length]} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SemiBox({ row, color }: { row: MacroRow; color: string }) {
+  const h = row.history;
+  const last = h.at(-1)!;
+  const peak = h.reduce((a, b) => (b.value > a.value ? b : a));
+  const fromPeak = (last.value / peak.value - 1) * 100;
+  const dec = last.value >= 100 ? 0 : 2;
+  return (
+    <Box title={`${row.name} (${row.unit})`} date={md(last.date)}>
+      <div className="mb-1 text-xl font-semibold tabular-nums">
+        ${num(last.value, dec)}
+        <Pct v={change(row, 1)} label="직전" />
+        <Pct v={change(row, 4)} label="4회 전" />
+      </div>
+      <div className="mb-2 text-xs text-zinc-500 tabular-nums">
+        고점 ${num(peak.value, dec)} ({md(peak.date)}){peak !== last && <> · 고점 대비 <span className="text-[var(--series-2)]">{num(fromPeak, 1)}%</span></>}
+        {" "}· 기록 {h.length}개, {md(h[0].date)}~
+      </div>
+      <LineChart labels={h.map((x) => x.date)} series={[{ name: row.name, color, values: h.map((x) => x.value), dots: h.length <= 120 }]} height={200} decimals={dec} />
+    </Box>
+  );
+}

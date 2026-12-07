@@ -1,4 +1,4 @@
-import { CapexCards, OpenRouterCards, RampCards, TsmcCard } from "@/components/AiCycle";
+import { CapexCards, OpenRouterCards, RampCards, SemiSpotCards, TsmcCard } from "@/components/AiCycle";
 import { ArrSection } from "@/components/ArrSection";
 import { Card } from "@/components/Card";
 import { SetupNotice } from "@/components/SetupNotice";
@@ -37,6 +37,14 @@ export default async function AiPage() {
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
           마이크로소프트·알파벳·아마존·메타·오라클의 현금흐름표 &quot;유형자산 취득&quot;(SEC XBRL). 금융리스로 들여온 서버·데이터센터는 빠져 있어 회사 발표 CAPEX보다 작을 수 있음.
           회계연도가 달라(마소 6월, 오라클 5월 결산) 분기말이 속한 달력 분기로 묶음. YoY는 4분기 전 대비.
+        </p>
+      </Card>
+      <Card title="AI 메모리: DRAM·NAND 현물가">
+        <SemiSpotCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          대만 TrendForce의 DRAMeXchange 첫 화면에 공개되는 현물(스팟) 시장 세션 평균가(달러). 현물가는 유통 시장 거래라 대형 고객 계약가보다 먼저 움직여 메모리 업황의 선행 지표로 봄.
+          DRAM 칩은 매일, 모듈·GDDR·NAND 웨이퍼는 주 1회 갱신. 과거 차트는 유료 회원 전용이라 이력은 매 수집 때 쌓은 값(과거분은 인터넷 아카이브 저장본, 저장본이 없는 날은 빔).
+          eTT는 검증 안 된 등급 칩이라 뺌. Source: DRAMeXchange (dramexchange.com).
         </p>
       </Card>
       <Card title="AI 반도체: TSMC 월매출">
