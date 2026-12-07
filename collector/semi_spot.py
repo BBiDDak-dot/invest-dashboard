@@ -107,6 +107,7 @@ def collect() -> None:
 
 WAYBACK_CDX = "https://web.archive.org/cdx/search/cdx"
 WAYBACK_FROM = "2021"  # DDR5 현물가가 나온 뒤부터
+BUDGET_SEC = 70 * 60  # 한 번에 70분까지(워크플로 90분 제한), 남으면 다시 실행하면 이어감
 
 
 def backfill() -> None:
@@ -118,10 +119,23 @@ def backfill() -> None:
     stamps = [x[0] for x in r.json()[1:]]
     print(f"[반도체 현물가 백필] 저장본 {len(stamps)}개 ({stamps[0][:8] if stamps else '-'}~{stamps[-1][:8] if stamps else '-'})", flush=True)
     _ensure_series()
+    done = {r["date"] for r in db.select("macro_observations", "select=date&series_id=eq.AI:SEMI:DDR4_8G&limit=10000")}
+    todo = [ts for ts in stamps if f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}" not in done]  # 이미 채운 날은 건너뜀(이어서 실행 가능)
+    print(f"[반도체 현물가 백필] 남은 저장본 {len(todo)}개", flush=True)
     acc: dict[str, dict[str, float]] = {k: {} for k, *_ in ITEMS}
     fails = 0
-    for i, ts in enumerate(stamps):
+    started = time.time()
+
+    def flush() -> None:
+        rows = [{"series_id": f"AI:SEMI:{k}", "date": d, "value": v} for k, pts in acc.items() for d, v in pts.items()]
+        db.upsert("macro_observations", rows)
+
+    for i, ts in enumerate(todo):
+        if time.time() - started > BUDGET_SEC:
+            print(f"[반도체 현물가 백필] 시간 예산 끝, {ts[:8]}부터는 다음 실행에서 이어감")
+            break
         page = None
+        err = None
         for attempt in range(3):
             try:
                 page = _fetch(f"https://web.archive.org/web/{ts}id_/https://www.dramexchange.com/")
@@ -135,14 +149,11 @@ def backfill() -> None:
             continue
         for key, (date, value) in parse(page).items():
             acc[key].setdefault(date, value)  # 같은 날짜면 처음 본 값
-        if i % 50 == 0:
-            print(f"  {i}/{len(stamps)} {ts[:8]}", flush=True)
-        time.sleep(0.7)
-    rows = [{"series_id": f"AI:SEMI:{k}", "date": d, "value": v} for k, pts in acc.items() for d, v in pts.items()]
-    db.upsert("macro_observations", rows)
+        if i % 50 == 49:
+            flush()
+            print(f"  {i + 1}/{len(todo)} {ts[:8]}", flush=True)
+        time.sleep(0.5)
+    flush()
     for k, pts in acc.items():
-        if pts:
-            print(f"[반도체 현물가 백필] {k}: {len(pts)}개 {min(pts)}~{max(pts)}")
-        else:
-            print(f"[반도체 현물가 백필] {k}: 없음")
+        print(f"[반도체 현물가 백필] {k}: 이번에 {len(pts)}개" + (f" {min(pts)}~{max(pts)}" if pts else ""))
     print(f"[반도체 현물가 백필] 실패한 저장본 {fails}개")
