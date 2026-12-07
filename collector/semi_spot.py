@@ -120,7 +120,7 @@ def backfill() -> None:
     print(f"[반도체 현물가 백필] 저장본 {len(stamps)}개 ({stamps[0][:8] if stamps else '-'}~{stamps[-1][:8] if stamps else '-'})", flush=True)
     _ensure_series()
     done = {r["date"] for r in db.select("macro_observations", "select=date&series_id=eq.AI:SEMI:DDR4_8G&limit=10000")}
-    todo = [ts for ts in stamps if f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}" not in done]  # 이미 채운 날은 건너뜀(이어서 실행 가능)
+    todo = [ts for ts in reversed(stamps) if f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}" not in done]  # 최근부터, 이미 채운 날은 건너뜀(이어서 실행 가능)
     print(f"[반도체 현물가 백필] 남은 저장본 {len(todo)}개", flush=True)
     acc: dict[str, dict[str, float]] = {k: {} for k, *_ in ITEMS}
     fails = 0
@@ -141,7 +141,8 @@ def backfill() -> None:
                 page = _fetch(f"https://web.archive.org/web/{ts}id_/https://www.dramexchange.com/")
                 break
             except Exception as e:
-                time.sleep(3 * (attempt + 1))
+                # 아카이브는 분당 15회 정도 넘으면 몇 분간 접속을 막음(429 → connection refused)
+                time.sleep(90 if ("429" in str(e) or "refused" in str(e)) else 5)
                 err = e
         if page is None:
             fails += 1
@@ -152,7 +153,7 @@ def backfill() -> None:
         if i % 50 == 49:
             flush()
             print(f"  {i + 1}/{len(todo)} {ts[:8]}", flush=True)
-        time.sleep(0.5)
+        time.sleep(4.5)  # 분당 약 12회
     flush()
     for k, pts in acc.items():
         print(f"[반도체 현물가 백필] {k}: 이번에 {len(pts)}개" + (f" {min(pts)}~{max(pts)}" if pts else ""))
