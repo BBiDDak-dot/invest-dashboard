@@ -1,0 +1,33 @@
+name: semi-backfill
+
+# 반도체 현물가 과거 이력(인터넷 아카이브 저장본)을 조금씩 채움. 아카이브가 자주 막아서 한 번에 70분씩 여러 번 나눠 돎.
+# 남은 주가 없으면 몇 초 만에 끝남. 다 채운 뒤에는 이 파일을 지워도 됨.
+on:
+  schedule:
+    - cron: "17 */3 * * *"  # 3시간마다
+  workflow_dispatch:
+
+concurrency:
+  group: semi-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    defaults:
+      run:
+        working-directory: collector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: collector/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python main.py --only "반도체 현물가 백필"
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          PYTHONUNBUFFERED: "1"
