@@ -103,8 +103,9 @@ const MONTHLY: Record<string, string> = {
   "FRED:PAYEMS": "JOBS",
 };
 
-// 막대로 그리는 지표 (전월 대비 증감)
-const BAR = ["FRED:PAYEMS"];
+// 막대로 그리는 지표 (전월 대비 증감, EIA 분기 값)
+const QUARTERLY = (id: string) => id.startsWith("HORMUZ:EIA_");
+const BAR = ["FRED:PAYEMS", "HORMUZ:EIA_CRUDE", "HORMUZ:EIA_PRODUCTS", "HORMUZ:EIA_LNG", "HORMUZ:EIA_WORLD"];
 
 // ISM은 기준 달 다음 달 첫 영업일(주말·1/1 제외)에 발표. month는 0부터라 ismRelease(y, m+1)은 m월(1부터)분의 다음 달분 발표일
 function ismRelease(year: number, month: number): Date {
@@ -114,6 +115,10 @@ function ismRelease(year: number, month: number): Date {
 }
 
 function dateLabel(seriesId: string, date?: string): string | undefined {
+  if (date && QUARTERLY(seriesId)) {
+    const [y, m] = date.split("-").map(Number);
+    return `${y}년 ${Math.floor((m - 1) / 3) + 1}분기 · 매달 STEO 때 갱신`;
+  }
   if (!date || !MONTHLY[seriesId]) return date;
   const [y, m] = date.split("-").map(Number);
   const label = `${y}년 ${m}월분`;
@@ -202,7 +207,7 @@ export function MacroGrid({ rows }: { rows: MacroRow[] }) {
               <div className="text-xs text-zinc-500">{dateLabel(s.series_id, last?.date)}</div>
             </div>
             <div className="mb-2 text-xl font-semibold tabular-nums">
-              {BAR.includes(s.series_id) && last && last.value > 0 ? "+" : ""}
+              {s.series_id === "FRED:PAYEMS" && last && last.value > 0 ? "+" : ""}
               {num(last?.value)} <span className="text-xs font-normal text-zinc-500">{s.unit}</span>
               {first && last && !BAR.includes(s.series_id) && (
                 <span className="ml-2 text-xs font-normal text-zinc-500">
@@ -212,7 +217,7 @@ export function MacroGrid({ rows }: { rows: MacroRow[] }) {
             </div>
             {(s.expected || s.forecast) && <ExpectedLine row={s} />}
             {BAR.includes(s.series_id) ? (
-              <BarChart labels={s.history.map((h) => h.date)} values={s.history.map((h) => h.value)} name={s.name} height={240} decimals={0} />
+              <BarChart labels={s.history.map((h) => h.date)} values={s.history.map((h) => h.value)} name={s.name} height={240} decimals={QUARTERLY(s.series_id) ? 1 : 0} />
             ) : (
               <LineChart
                 {...chartData(s)}
