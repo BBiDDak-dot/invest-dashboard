@@ -6,8 +6,10 @@ AIS 선박 위치 신호로 해협을 지난 선박 수(n_*)와 적재 능력(ca
 """
 
 import datetime as dt
+import re
 
 import requests
+from bs4 import BeautifulSoup
 
 import db
 
@@ -22,7 +24,18 @@ SERIES = [
     ("HORMUZ:TANKER_CAP", "capacity_tanker", 1e6, "백만 DWT/일", "호르무즈 유조선 적재 능력 (7일 평균)"),
     ("HORMUZ:TOTAL", "n_total", 1, "척/일", "호르무즈 전체 선박 통과 척수 (7일 평균)"),
 ]
-SERIES_IDS = [s for s, *_ in SERIES]
+# EIA 단기 전망(STEO) "Global Energy Security" 글의 표(분기, Vortexa 유조선 추적 기반: AIS 꺼진 배까지 추정 반영).
+# 매달 STEO 때 최근 6개 분기만 보여줘서, 받을 때마다 쌓아 둠(지난 분기 값도 수정되면 덮어씀).
+EIA_URL = "https://www.eia.gov/outlooks/steo/report/energysecurity/article.php"
+# (series_id, 표 행 이름 시작 부분, 단위, 이름)
+EIA_ROWS = [
+    ("HORMUZ:EIA_CRUDE", "crude oil and condensate", "mb/d", "호르무즈 원유 통과량 (EIA, 분기)"),
+    ("HORMUZ:EIA_PRODUCTS", "petroleum products", "mb/d", "호르무즈 석유제품 통과량 (EIA, 분기)"),
+    ("HORMUZ:EIA_LNG", "lng flows through the strait of hormuz", "bcf/d", "호르무즈 LNG 통과량 (EIA, 분기)"),
+    ("HORMUZ:EIA_WORLD", "world total oil supply", "mb/d", "세계 석유 공급량 (EIA, 분기)"),
+]
+SERIES_IDS = [s for s, *_ in SERIES] + [s for s, *_ in EIA_ROWS]
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
 
 
 def _date(v) -> str:
@@ -70,3 +83,47 @@ def collect() -> None:
         db.upsert("macro_series", [{"series_id": sid, "source": "IMF PortWatch", "name": name, "unit": unit, "country": "GLOBAL"}])
         db.upsert("macro_observations", pts)
         print(f"[호르무즈] {sid}: {len(pts)}개 (최근 {pts[-1]['date']} {pts[-1]['value']})")
+
+
+def _quarter_date(q: str) -> str | None:
+    m = re.fullmatch(r"([1-4])Q(\d{2})", q.strip())
+    return f"20{m[2]}-{(int(m[1]) - 1) * 3 + 1:02d}-01" if m else None  # 분기 첫날
+
+
+def collect_eia() -> None:
+    r = requests.get(EIA_URL, headers=UA, timeout=60)
+    r.raise_for_status()
+    soup = BeautifulSoup(r.text, "html.parser")
+    found: dict[str, dict[str, float]] = {}
+    for table in soup.find_all("table"):
+        cols: list[str | None] = []
+        for tr in table.find_all("tr"):
+            cells = [c.get_text(" ", strip=True) for c in tr.find_all(["th", "td"])]
+            if not cells:
+                continue
+            qs = [_quarter_date(c) for c in cells]
+            if sum(q is not None for q in qs) >= 2:  # 분기 머리글 행
+                cols = qs
+                continue
+            label = cells[0].lower()
+            for sid, key, *_ in EIA_ROWS:
+                if label.startswith(key) and cols and sid not in found:
+                    pts = {}
+                    for d, c in zip(cols, cells):
+                        try:
+                            if d:
+                                pts[d] = float(c.replace(",", ""))
+                        except ValueError:
+                            pass
+                    if pts:
+                        found[sid] = pts
+    missing = [sid for sid, *_ in EIA_ROWS if sid not in found]
+    for sid, _, unit, name in EIA_ROWS:
+        if sid not in found:
+            continue
+        pts = found[sid]
+        db.upsert("macro_series", [{"series_id": sid, "source": "EIA STEO (Vortexa)", "name": name, "unit": unit, "country": "GLOBAL"}])
+        db.upsert("macro_observations", [{"series_id": sid, "date": d, "value": v} for d, v in sorted(pts.items())])
+        print(f"[호르무즈 EIA] {sid}: {', '.join(f'{d[:7]} {v}' for d, v in sorted(pts.items()))}")
+    if missing:
+        raise RuntimeError(f"EIA 표에서 못 찾음: {', '.join(missing)} (표 {len(soup.find_all('table'))}개)")
