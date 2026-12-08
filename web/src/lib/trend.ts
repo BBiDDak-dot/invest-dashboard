@@ -77,13 +77,15 @@ const hormuz: Meaning = {
   up: "중동산 원유·LNG 수출 흐름 정상화 또는 증산 → 공급 불안 완화, 유가 하방 압력",
   down: "통항 감소 → 중동 공급 차질(분쟁·봉쇄 위협·감산) 신호일 수 있음. 급감이면 유가·유조선 운임 급등 위험, 정유·항공·화학 원가 부담",
   threshold: { pct: 10 },
+  // 2026-03부터 통항이 거의 멈춰서 평균 대신 3년 중앙값과 비교 (봉쇄 기간이 기준을 끌어내리지 않게)
   level: (v, h) => {
-    const xs = h.map((x) => x.value).filter((x): x is number => x != null).slice(-365);
+    const xs = h.map((x) => x.value).filter((x): x is number => x != null).sort((a, b) => a - b);
     if (xs.length < 60) return null;
-    const a = avg(xs);
-    const r = (v / a - 1) * 100;
-    const t = `최근 1년 평균 대비 ${r >= 0 ? "+" : ""}${r.toFixed(0)}%`;
-    return r <= -20 ? `${t}: 평소보다 크게 줄어 공급 차질 경계` : r >= 15 ? `${t}: 평소보다 많음` : `${t}: 평소 수준`;
+    const med = xs[Math.floor(xs.length / 2)];
+    if (!med) return null;
+    const r = (v / med - 1) * 100;
+    const t = `3년 중앙값 대비 ${r >= 0 ? "+" : ""}${r.toFixed(0)}%`;
+    return r <= -50 ? `${t}: 사실상 통항 중단 수준, 중동 공급 차질` : r <= -20 ? `${t}: 평소보다 크게 줄어 공급 차질 경계` : r >= 15 ? `${t}: 평소보다 많음` : `${t}: 평소 수준`;
   },
 };
 

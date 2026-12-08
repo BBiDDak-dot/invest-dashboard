@@ -27,7 +27,7 @@ export default async function EnergyPage() {
         <MacroGrid rows={rows.filter((r) => isHormuz(r.series_id))} />
         <p className="mt-3 text-xs text-zinc-400">
           IMF PortWatch가 선박 위치 신호(AIS)로 집계한 하루 통과 선박 수와 적재 능력(재화중량톤, DWT)의 7일 이동평균. 매주 화요일쯤 지난주 값까지 갱신됨.
-          세계 해상 원유 물동량의 약 4분의 1이 이 해협을 지남. 적재 능력은 배 크기 합계라 실제 실린 양과는 다름(빈 배 포함).
+          세계 해상 원유 물동량의 약 4분의 1이 이 해협을 지남. 적재 능력은 배 크기 합계라 실제 실린 양과는 다름(빈 배 포함). AIS를 끄고 지나는 배(제재 회피 선박 등)는 빠짐.
         </p>
       </Card>
       <Card title="유가 선물 곡선 (콘탱고·백워데이션)">
