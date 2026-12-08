@@ -23,12 +23,18 @@ export default async function EnergyPage() {
           신조선가 지수(Clarksons)는 유료라 넣지 못함.
         </p>
       </Card>
-      <Card title="호르무즈 해협 통항량 (최근 3년)">
+      <Card title="호르무즈 해협 통과량·세계 석유 공급">
         <MacroGrid rows={rows.filter((r) => isHormuz(r.series_id))} />
-        <p className="mt-3 text-xs text-zinc-400">
-          IMF PortWatch가 선박 위치 신호(AIS)로 집계한 하루 통과 선박 수와 적재 능력(재화중량톤, DWT)의 7일 이동평균. 매주 화요일쯤 지난주 값까지 갱신됨.
-          세계 해상 원유 물동량의 약 4분의 1이 이 해협을 지남. 적재 능력은 배 크기 합계라 실제 실린 양과는 다름(빈 배 포함). AIS를 끄고 지나는 배(제재 회피 선박 등)는 빠짐.
-        </p>
+        <div className="mt-3 space-y-1 text-xs text-zinc-400">
+          <p>
+            EIA 막대(분기): 미 에너지정보청 단기 전망(STEO)이 Vortexa 유조선 추적으로 낸 추정치. AIS를 끄고 지나는 배까지 추정에 넣어 실제 물동량에 가까움.
+            매달 STEO 때 최근 6개 분기가 나오고, 사이트가 받아 쌓아 둠(2025년 2분기부터).
+          </p>
+          <p>
+            AIS 선(일별): IMF PortWatch가 AIS 신호를 켠 배만 센 7일 평균. 2026년 3월 전쟁 이후 AIS를 끄거나 GPS 교란을 받는 배가 많아 실제보다 크게 적게 잡힘(하한으로 볼 것).
+            세계 해상 원유 물동량의 약 4분의 1이 이 해협을 지남.
+          </p>
+        </div>
       </Card>
       <Card title="유가 선물 곡선 (콘탱고·백워데이션)">
         <OilCurve rows={rows.filter((r) => isCurve(r.series_id))} />

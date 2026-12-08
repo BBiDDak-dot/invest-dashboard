@@ -77,7 +77,12 @@ const hormuz: Meaning = {
   up: "중동산 원유·LNG 수출 흐름 정상화 또는 증산 → 공급 불안 완화, 유가 하방 압력",
   down: "통항 감소 → 중동 공급 차질(분쟁·봉쇄 위협·감산) 신호일 수 있음. 급감이면 유가·유조선 운임 급등 위험, 정유·항공·화학 원가 부담",
   threshold: { pct: 10 },
-  // 2026-03부터 통항이 거의 멈춰서 평균 대신 3년 중앙값과 비교 (봉쇄 기간이 기준을 끌어내리지 않게)
+};
+
+// AIS 기준 선박 수: 2026-03 이후엔 AIS 끈 배가 많아 실제보다 적게 잡힘 → 수준 문구에 그 점을 붙임
+// 3년 중앙값과 비교 (봉쇄 기간이 기준을 끌어내리지 않게)
+const hormuzAis: Meaning = {
+  ...hormuz,
   level: (v, h) => {
     const xs = h.map((x) => x.value).filter((x): x is number => x != null).sort((a, b) => a - b);
     if (xs.length < 60) return null;
@@ -85,7 +90,7 @@ const hormuz: Meaning = {
     if (!med) return null;
     const r = (v / med - 1) * 100;
     const t = `3년 중앙값 대비 ${r >= 0 ? "+" : ""}${r.toFixed(0)}%`;
-    return r <= -50 ? `${t}: 사실상 통항 중단 수준, 중동 공급 차질` : r <= -20 ? `${t}: 평소보다 크게 줄어 공급 차질 경계` : r >= 15 ? `${t}: 평소보다 많음` : `${t}: 평소 수준`;
+    return r <= -20 ? `${t}: AIS로 보이는 배가 크게 줄었음. AIS 끄고 다니는 배는 빠지니 실제 물동량은 EIA 막대로 확인` : r >= 15 ? `${t}: 평소보다 많음` : `${t}: 평소 수준`;
   },
 };
 
@@ -135,9 +140,21 @@ const MEANINGS: Record<string, Meaning> = {
   "SHIP:CCFI": container,
   "SHIP:BDTI": tanker,
   "SHIP:BCTI": tanker,
-  "HORMUZ:TANKER": hormuz,
-  "HORMUZ:TANKER_CAP": hormuz,
-  "HORMUZ:TOTAL": hormuz,
+  "HORMUZ:TANKER": hormuzAis,
+  "HORMUZ:TANKER_CAP": hormuzAis,
+  "HORMUZ:TOTAL": hormuzAis,
+  "HORMUZ:EIA_CRUDE": hormuz,
+  "HORMUZ:EIA_PRODUCTS": hormuz,
+  "HORMUZ:EIA_LNG": {
+    up: "카타르·UAE LNG 수출 정상화 → 아시아·유럽 가스값 하방 압력",
+    down: "중동 LNG 공급 차질 → 아시아 LNG 현물가(JKM)·유럽 가스값 상승, 한국 발전·도시가스 원가 부담",
+    threshold: { pct: 10 },
+  },
+  "HORMUZ:EIA_WORLD": {
+    up: "세계 석유 공급 증가 → 수요가 받쳐주지 않으면 재고 증가·유가 하방 압력",
+    down: "공급 감소(감산·분쟁·차질) → 재고 감소·유가 상방 압력",
+    threshold: { pct: 1 },
+  },
   "YF:^TNX": {
     up: "할인율 상승 → 성장주·장기채에 부담, 대출·주택 위축. 경기 호조나 물가 우려가 원인",
     down: "할인율 하락 → 성장주·채권에 우호적. 경기 둔화 우려로 내리는 경우도 있어 원인 확인 필요",
