@@ -70,8 +70,7 @@ def main() -> None:
         ("CPI 전망", cpi_consensus.collect_forecast),
         ("유가 곡선", lambda: oil_curve.collect(start)),
         ("해운 운임", freight.collect),
-        ("호르무즈 통항", hormuz.collect),  # IMF PortWatch, 주 1회 갱신
-        ("호르무즈 EIA", hormuz.collect_eia),  # EIA STEO 분기 통과량·세계 공급량
+        ("호르무즈 EIA", hormuz.collect),  # EIA STEO 분기 호르무즈 통과량·세계 석유 공급량
         ("순자산 기록", snapshot.collect),  # 시세·환율 다음에
         ("재무", lambda: financials.collect(watchlist)),
         ("수급", lambda: flows.collect(start)),

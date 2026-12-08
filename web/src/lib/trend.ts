@@ -79,21 +79,6 @@ const hormuz: Meaning = {
   threshold: { pct: 10 },
 };
 
-// AIS 기준 선박 수: 2026-03 이후엔 AIS 끈 배가 많아 실제보다 적게 잡힘 → 수준 문구에 그 점을 붙임
-// 3년 중앙값과 비교 (봉쇄 기간이 기준을 끌어내리지 않게)
-const hormuzAis: Meaning = {
-  ...hormuz,
-  level: (v, h) => {
-    const xs = h.map((x) => x.value).filter((x): x is number => x != null).sort((a, b) => a - b);
-    if (xs.length < 60) return null;
-    const med = xs[Math.floor(xs.length / 2)];
-    if (!med) return null;
-    const r = (v / med - 1) * 100;
-    const t = `3년 중앙값 대비 ${r >= 0 ? "+" : ""}${r.toFixed(0)}%`;
-    return r <= -20 ? `${t}: AIS로 보이는 배가 크게 줄었음. AIS 끄고 다니는 배는 빠지니 실제 물동량은 EIA 막대로 확인` : r >= 15 ? `${t}: 평소보다 많음` : `${t}: 평소 수준`;
-  },
-};
-
 // 샴 룰: 실업률 3개월 평균이 직전 12개월 중 3개월 평균 최저치보다 0.5%p 이상 높으면 침체 초입 신호
 function sahm(history: MacroObservation[]): number | null {
   const v = history.map((h) => h.value).filter((x): x is number => x != null);
@@ -140,9 +125,6 @@ const MEANINGS: Record<string, Meaning> = {
   "SHIP:CCFI": container,
   "SHIP:BDTI": tanker,
   "SHIP:BCTI": tanker,
-  "HORMUZ:TANKER": hormuzAis,
-  "HORMUZ:TANKER_CAP": hormuzAis,
-  "HORMUZ:TOTAL": hormuzAis,
   "HORMUZ:EIA_CRUDE": hormuz,
   "HORMUZ:EIA_PRODUCTS": hormuz,
   "HORMUZ:EIA_LNG": {
