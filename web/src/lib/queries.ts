@@ -133,6 +133,10 @@ const MACRO_ORDER = [
   "SHIP:CCFI",
   "SHIP:BDTI",
   "SHIP:BCTI",
+  // 호르무즈 해협 통항량: 유조선 척수 | 적재 능력, 전체 선박
+  "HORMUZ:TANKER",
+  "HORMUZ:TANKER_CAP",
+  "HORMUZ:TOTAL",
   "CNN:FEAR_GREED",
   "FG:NASDAQ",
   "FG:KOSPI",
@@ -173,12 +177,14 @@ export const isOil = (id: string) => OIL_SERIES.includes(id);
 export const isCurve = (id: string) => id.startsWith("CURVE:");
 // 해운 운임 지수(BDI·SCFI 등). 에너지 탭에서 따로 보여줌
 export const isShip = (id: string) => id.startsWith("SHIP:");
+// 호르무즈 해협 통항량(IMF PortWatch). 에너지 탭에서 따로 보여줌
+export const isHormuz = (id: string) => id.startsWith("HORMUZ:");
 // 나머지는 매크로 경제 지표
 // AI 사이클 지표(OpenRouter 토큰·빅테크 CAPEX·TSMC 월매출). AI 탭에서 따로 보여줌
 export const isAi = (id: string) => id.startsWith("AI:");
 // 품목별 수출(관세청). 수출 데이터 탭에서 따로 보여줌
 export const isExport = (id: string) => id.startsWith("EXP:");
-export const isEconomic = (id: string) => !isAi(id) && !isExport(id) && !isSentiment(id) && !isMdd(id) && !isValuation(id) && !isOil(id) && !isCurve(id) && !isShip(id);
+export const isEconomic = (id: string) => !isAi(id) && !isExport(id) && !isSentiment(id) && !isMdd(id) && !isValuation(id) && !isOil(id) && !isCurve(id) && !isShip(id) && !isHormuz(id);
 export const isFearGreed = (id: string) => /^(CNN|FG):/.test(id);
 
 export async function getMacro(days = 365 * 3): Promise<MacroRow[]> {

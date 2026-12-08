@@ -56,6 +56,10 @@ def collect() -> None:
     by_day = {_date(a["date"]): a for a in raw}
     days = sorted(by_day)
     print(f"[호르무즈] 일별 {len(days)}개 {days[0]} ~ {days[-1]}, 마지막 날 {by_day[days[-1]]}")
+    months: dict[str, list] = {}
+    for d in days[-400:]:
+        months.setdefault(d[:7], []).append(by_day[d].get("n_tanker") or 0)
+    print("[호르무즈] 월평균 유조선 척수: " + ", ".join(f"{m} {sum(v) / len(v):.1f}" for m, v in months.items()))
     for sid, field, div, unit, name in SERIES:
         pts = []
         for i in range(WINDOW - 1, len(days)):

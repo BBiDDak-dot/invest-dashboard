@@ -73,6 +73,20 @@ const tanker: Meaning = {
 
 const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
+const hormuz: Meaning = {
+  up: "중동산 원유·LNG 수출 흐름 정상화 또는 증산 → 공급 불안 완화, 유가 하방 압력",
+  down: "통항 감소 → 중동 공급 차질(분쟁·봉쇄 위협·감산) 신호일 수 있음. 급감이면 유가·유조선 운임 급등 위험, 정유·항공·화학 원가 부담",
+  threshold: { pct: 10 },
+  level: (v, h) => {
+    const xs = h.map((x) => x.value).filter((x): x is number => x != null).slice(-365);
+    if (xs.length < 60) return null;
+    const a = avg(xs);
+    const r = (v / a - 1) * 100;
+    const t = `최근 1년 평균 대비 ${r >= 0 ? "+" : ""}${r.toFixed(0)}%`;
+    return r <= -20 ? `${t}: 평소보다 크게 줄어 공급 차질 경계` : r >= 15 ? `${t}: 평소보다 많음` : `${t}: 평소 수준`;
+  },
+};
+
 // 샴 룰: 실업률 3개월 평균이 직전 12개월 중 3개월 평균 최저치보다 0.5%p 이상 높으면 침체 초입 신호
 function sahm(history: MacroObservation[]): number | null {
   const v = history.map((h) => h.value).filter((x): x is number => x != null);
@@ -119,6 +133,9 @@ const MEANINGS: Record<string, Meaning> = {
   "SHIP:CCFI": container,
   "SHIP:BDTI": tanker,
   "SHIP:BCTI": tanker,
+  "HORMUZ:TANKER": hormuz,
+  "HORMUZ:TANKER_CAP": hormuz,
+  "HORMUZ:TOTAL": hormuz,
   "YF:^TNX": {
     up: "할인율 상승 → 성장주·장기채에 부담, 대출·주택 위축. 경기 호조나 물가 우려가 원인",
     down: "할인율 하락 → 성장주·채권에 우호적. 경기 둔화 우려로 내리는 경우도 있어 원인 확인 필요",
