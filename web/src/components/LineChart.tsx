@@ -64,7 +64,9 @@ export function LineChart({ labels, series: allSeries, height = 200, decimals = 
   const path = (values: (number | null)[], connect = false) =>
     values.reduce((d, v, i) => (v == null ? d : `${d}${d && (connect || values[i - 1] != null) ? "L" : "M"}${x(i)},${y(v)}`), "");
 
-  const xLabelIdx = Array.from(new Set([0, ...[1, 2, 3].map((k) => Math.round(((labels.length - 1) * k) / 4)), labels.length - 1]));
+  // x축 글자는 최대 5개, 좁은 화면(휴대폰)에선 글자끼리 겹치지 않게 약 64px마다 하나
+  const labelCount = Math.min(labels.length <= 8 ? labels.length : 5, Math.max(2, Math.floor(w / 64)));
+  const xLabelIdx = Array.from(new Set(Array.from({ length: labelCount }, (_, k) => Math.round(((labels.length - 1) * k) / (labelCount - 1)))));
 
   function indexAt(e: React.PointerEvent<SVGRectElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
