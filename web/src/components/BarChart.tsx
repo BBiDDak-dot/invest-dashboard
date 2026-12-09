@@ -49,9 +49,12 @@ export function BarChart({ labels, values, name, height = 160, decimals = 2, pos
   const hi = Math.max(yt.at(-1)!, ...all);
   const w = width - PAD.left - PAD.right;
   const h = height - PAD.top - PAD.bottom;
-  const x = (i: number) => PAD.left + (i / (labels.length - 1)) * w;
+  // 막대마다 같은 폭의 칸을 주고 칸 가운데에 그림 (첫·마지막 막대가 축 밖으로 반쯤 나가지 않게).
+  // 막대가 적으면(분기 값 등) 칸 사이에 틈을 둠
+  const slot = w / labels.length;
+  const x = (i: number) => PAD.left + (i + 0.5) * slot;
   const y = (v: number) => PAD.top + h - ((v - lo) / (hi - lo || 1)) * h;
-  const bw = Math.max(1, w / labels.length);
+  const bw = Math.max(1, labels.length <= 24 ? slot * 0.6 : slot);
 
   // 음수 구간 (연속된 음수 막대)을 배경 음영으로
   const bands: [number, number][] = [];
@@ -62,11 +65,13 @@ export function BarChart({ labels, values, name, height = 160, decimals = 2, pos
     else bands.push([i, i]);
   });
 
-  const xLabelIdx = Array.from(new Set([0, ...[1, 2, 3].map((k) => Math.round(((labels.length - 1) * k) / 4)), labels.length - 1]));
+  // x축 글자는 최대 5개, 좁은 화면(휴대폰)에선 글자끼리 겹치지 않게 약 64px마다 하나
+  const labelCount = Math.min(labels.length <= 8 ? labels.length : 5, Math.max(2, Math.floor(w / 64)));
+  const xLabelIdx = Array.from(new Set(Array.from({ length: labelCount }, (_, k) => Math.round(((labels.length - 1) * k) / (labelCount - 1)))));
 
   function onMove(e: React.PointerEvent<SVGRectElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
-    const i = Math.round(((e.clientX - rect.left) / rect.width) * (labels.length - 1));
+    const i = Math.floor(((e.clientX - rect.left) / rect.width) * labels.length);
     setHover(Math.min(labels.length - 1, Math.max(0, i)));
   }
 
@@ -92,7 +97,7 @@ export function BarChart({ labels, values, name, height = 160, decimals = 2, pos
               key={i}
               x={x(i)}
               y={height - 6}
-              textAnchor={i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}
+              textAnchor={labels.length <= 24 ? "middle" : i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"}
               className="fill-zinc-500 text-[10px]"
             >
               {/^\d{4}-\d{2}-\d{2}$/.test(labels[i]) ? labels[i].slice(0, 7) : labels[i]}

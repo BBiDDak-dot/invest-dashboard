@@ -103,9 +103,9 @@ const MONTHLY: Record<string, string> = {
   "FRED:PAYEMS": "JOBS",
 };
 
-// 막대로 그리는 지표 (전월 대비 증감, EIA 분기 값)
+// 막대로 그리는 지표 (전월 대비 증감, EIA 분기 통과량). 세계 석유 공급량은 96~108 사이라 0부터 그리는 막대로는 변화가 안 보여 선으로
 const QUARTERLY = (id: string) => id.startsWith("HORMUZ:EIA_");
-const BAR = ["FRED:PAYEMS", "HORMUZ:EIA_CRUDE", "HORMUZ:EIA_PRODUCTS", "HORMUZ:EIA_LNG", "HORMUZ:EIA_WORLD"];
+const BAR = ["FRED:PAYEMS", "HORMUZ:EIA_CRUDE", "HORMUZ:EIA_PRODUCTS", "HORMUZ:EIA_LNG"];
 
 // ISM은 기준 달 다음 달 첫 영업일(주말·1/1 제외)에 발표. month는 0부터라 ismRelease(y, m+1)은 m월(1부터)분의 다음 달분 발표일
 function ismRelease(year: number, month: number): Date {
@@ -128,10 +128,14 @@ function dateLabel(seriesId: string, date?: string): string | undefined {
   return `${label} · 다음 발표 ${next.getUTCMonth() + 1}/${next.getUTCDate()}`;
 }
 
+// 분기 값은 x축을 "'25.2Q"처럼 짧게 (날짜 글자가 길어 휴대폰에서 겹침)
+const quarterLabel = (d: string) => `'${d.slice(2, 4)}.${Math.floor((Number(d.slice(5, 7)) - 1) / 3) + 1}Q`;
+const xLabels = (s: MacroRow) => s.history.map((h) => (QUARTERLY(s.series_id) ? quarterLabel(h.date) : h.date));
+
 // 실제 값 + (있으면) 발표 전 시장 예상치 점선. 예상치만 있는 다음 달(미발표)도 x축에 넣음
 function chartData(s: MacroRow) {
   if (!s.expected?.length && !s.forecast?.length)
-    return { labels: s.history.map((h) => h.date), series: [{ name: s.name, color: "var(--series-1)", values: s.history.map((h) => h.value) }] };
+    return { labels: xLabels(s), series: [{ name: s.name, color: "var(--series-1)", values: s.history.map((h) => h.value) }] };
   const start = s.history[0]?.date ?? "";
   const last = s.history.at(-1);
   const actual = new Map(s.history.map((h) => [h.date, h.value]));
@@ -217,7 +221,7 @@ export function MacroGrid({ rows }: { rows: MacroRow[] }) {
             </div>
             {(s.expected || s.forecast) && <ExpectedLine row={s} />}
             {BAR.includes(s.series_id) ? (
-              <BarChart labels={s.history.map((h) => h.date)} values={s.history.map((h) => h.value)} name={s.name} height={240} decimals={QUARTERLY(s.series_id) ? 1 : 0} />
+              <BarChart labels={xLabels(s)} values={s.history.map((h) => h.value)} name={s.name} height={240} decimals={QUARTERLY(s.series_id) ? 1 : 0} />
             ) : (
               <LineChart
                 {...chartData(s)}
