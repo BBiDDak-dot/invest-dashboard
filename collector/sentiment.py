@@ -5,12 +5,15 @@
   공통: 모멘텀(125일선 괴리), 강도(52주 범위 위치), 변동성(VXN·실현 변동성의 50일 평균 대비), 안전자산 선호(20일 주식−국채 수익률)
   NASDAQ: + 정크본드 수요(하이일드 스프레드). KOSPI·KOSDAQ: + 신용융자 20일 증가율, 외국인+기관 20일 순매수.
 - 신용융자 잔고: 금융투자협회 종합통계(freesis) 유가증권·코스닥 신용거래융자, 조원.
+  2026-12-07부터 kofia.or.kr 전체가 GitHub Actions(해외 IP)에서 접속 시간 초과 → 공공데이터포털
+  금융위원회_금융투자협회종합통계정보 getGrantingOfCreditBalanceInfo로 대신 받음(DATA_GO_KR_KEY, 활용신청 필요).
 - 4대 지수 MDD: S&P 500·NASDAQ·KOSPI·KOSDAQ 종가가 그때까지의 사상 최고 종가보다 몇 % 아래인지 (0이면 신고가).
 """
 
 import datetime as dt
 import math
 import os
+import urllib.parse
 
 import pandas as pd
 import requests
@@ -27,7 +30,7 @@ OWN_INDEXES = [
     ("FG:KOSPI", "KOSPI 공포탐욕지수 (자체 계산)", "^KS11", None),
     ("FG:KOSDAQ", "KOSDAQ 공포탐욕지수 (자체 계산)", "^KQ11", None),
 ]
-CREDIT = [("KOFIA:CREDIT_KOSPI", "KOSPI 신용융자 잔고", "TMPV3"), ("KOFIA:CREDIT_KOSDAQ", "KOSDAQ 신용융자 잔고", "TMPV4")]
+CREDIT = [("KOFIA:CREDIT_KOSPI", "KOSPI 신용융자 잔고"), ("KOFIA:CREDIT_KOSDAQ", "KOSDAQ 신용융자 잔고")]
 # 고점 대비 하락률(MDD). 공포탐욕에 쓰는 4대 지수
 MDD_INDEXES = [
     ("MDD:SPX", "S&P 500", "^GSPC", "US"),
@@ -157,15 +160,20 @@ def _fred(series: str, start: dt.date) -> pd.Series:
     return pd.Series(dict(obs)).sort_index()
 
 
-_CREDIT_CACHE: dict[dt.date, list[dict]] = {}
+_CREDIT_CACHE: dict[dt.date, object] = {}
 
 
 def _credit_series(market: str, start: dt.date) -> pd.Series:
-    col = {"KOSPI": "TMPV3", "KOSDAQ": "TMPV4"}[market]
-    if start not in _CREDIT_CACHE:  # KOSPI·KOSDAQ이 같은 응답을 씀
-        _CREDIT_CACHE[start] = _credit_rows(start)
+    if start not in _CREDIT_CACHE:  # KOSPI·KOSDAQ이 같은 응답을 씀. 실패도 기억해서 두 번 기다리지 않게
+        try:
+            _CREDIT_CACHE[start] = _credit_rows(start)
+        except Exception as e:
+            _CREDIT_CACHE[start] = e
     rows = _CREDIT_CACHE[start]
-    s = pd.Series({dt.date(int(x["TMPV1"][:4]), int(x["TMPV1"][4:6]), int(x["TMPV1"][6:])): float(x[col]) for x in rows if x.get(col)})
+    if isinstance(rows, Exception):
+        raise rows
+    i = {"KOSPI": 0, "KOSDAQ": 1}[market]
+    s = pd.Series({dt.date.fromisoformat(d): v[i] for d, v in rows.items() if v[i]})
     return s.sort_index()
 
 
@@ -267,32 +275,102 @@ def compare(_start: dt.date | None = None) -> None:
             print(f"    {d:%Y-%m} 첫날  예전 {m_old.iloc[0]:5.1f}  새 {m_new.iloc[0]:5.1f}")
 
 
-def _credit_rows(start: dt.date) -> list[dict]:
-    rows = []
-    # 한 번에 1년씩 나눠 요청
+def _freesis_rows(start: dt.date) -> dict[str, tuple[float, float]]:
+    """금융투자협회 freesis. {날짜: (KOSPI, KOSDAQ) 조원}"""
+    out = {}
     s = start
-    while s <= dt.date.today():
+    while s <= dt.date.today():  # 한 번에 1년씩 나눠 요청
         e = min(s + dt.timedelta(days=365), dt.date.today())
         r = requests.post(
             "https://freesis.kofia.or.kr/meta/getMetaDataList.do",
             headers={**UA, "Content-Type": "application/json", "Referer": "https://freesis.kofia.or.kr/"},
             json={"dmSearch": {"tmpV40": "1000000", "tmpV41": "1", "tmpV1": "D", "tmpV45": s.strftime("%Y%m%d"), "tmpV46": e.strftime("%Y%m%d"), "OBJ_NM": "STATSCU0100000070BO"}},
-            timeout=30,
+            timeout=(10, 60),  # 막혀 있을 때 오래 기다리지 않게 접속은 10초
         )
         r.raise_for_status()
-        rows += r.json().get("ds1") or []
+        for x in r.json().get("ds1") or []:
+            d = x["TMPV1"]
+            # 원 자료 단위는 백만원 → 조원
+            out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = (round((x.get("TMPV3") or 0) / 1e6, 2), round((x.get("TMPV4") or 0) / 1e6, 2))
         s = e + dt.timedelta(days=1)
-    return rows
+    return out
+
+
+def _to_trillion(v: float) -> float:
+    """단위가 문서에 안 나와서 크기로 판단: 신용융자 잔고는 시장별 수 조~수십 조원."""
+    for div in (1e12, 1e6, 1e4, 1):  # 원, 백만원, 억원, 조원
+        if 0.3 <= v / div < 300:
+            return round(v / div, 2)
+    return float("nan")
+
+
+def _datago_rows(start: dt.date) -> dict[str, tuple[float, float]]:
+    """공공데이터포털 금융위원회_금융투자협회종합통계정보 신용공여잔고추이. {날짜: (KOSPI, KOSDAQ) 조원}"""
+    key = urllib.parse.unquote(os.environ.get("DATA_GO_KR_KEY", ""))
+    if not key:
+        raise RuntimeError("DATA_GO_KR_KEY 없음")
+    out, page = {}, 1
+    while True:
+        r = requests.get(
+            "https://apis.data.go.kr/1160100/service/GetKofiaStatisticsInfoService/getGrantingOfCreditBalanceInfo",
+            params={"serviceKey": key, "resultType": "json", "numOfRows": 1000, "pageNo": page, "beginBasDt": start.strftime("%Y%m%d")},
+            timeout=60,
+        )
+        if "SERVICE_KEY_IS_NOT_REGISTERED" in r.text:
+            raise RuntimeError("공공데이터포털에서 '금융위원회_금융투자협회종합통계정보' 활용신청이 안 된 키")
+        r.raise_for_status()
+        body = r.json()["response"]["body"]
+        items = (body.get("items") or {}).get("item") or []
+        if isinstance(items, dict):
+            items = [items]
+        if page == 1 and items:
+            print(f"[신용융자] 공공데이터 항목: {items[0]}")
+        for x in items:
+            # 신용거래융자 유가증권·코스닥 칸 (이름에 Scrs/Kosdaq). 전체(Whl)·대주(Lndr)는 안 씀
+            fing = {k: v for k, v in x.items() if k.lower().startswith("crdtrfing")}
+            kospi = next((v for k, v in fing.items() if "scrs" in k.lower() or "kospi" in k.lower() or "stk" in k.lower()), None)
+            kosdaq = next((v for k, v in fing.items() if "kosdaq" in k.lower() or "ksdq" in k.lower()), None)
+            if kospi is None or kosdaq is None:
+                raise RuntimeError(f"공공데이터 신용융자 칸을 못 찾음: {sorted(x)}")
+            d = str(x["basDt"])
+            out[f"{d[:4]}-{d[4:6]}-{d[6:8]}"] = (_to_trillion(float(kospi)), _to_trillion(float(kosdaq)))
+        if page * 1000 >= int(body.get("totalCount") or 0):
+            return out
+        page += 1
+
+
+def _credit_rows(start: dt.date) -> dict[str, tuple[float, float]]:
+    """금융투자협회 freesis 먼저, 안 되면 공공데이터포털."""
+    errors = []
+    for name, fn in [("금융투자협회", _freesis_rows), ("공공데이터포털", _datago_rows)]:
+        try:
+            rows = fn(start)
+            if rows:
+                return rows
+            errors.append(f"{name}: 데이터 없음")
+        except Exception as e:
+            errors.append(f"{name}: {str(e)[:200]}")
+            print(f"[신용융자] {name} 실패 → 다음 출처: {str(e)[:200]}")
+    raise RuntimeError(" / ".join(errors))
+
+
+CREDIT_STALE_DAYS = 30  # 출처가 막혀도 저장된 값이 이만큼 최근이면 전체 수집을 실패로 만들지 않음
 
 
 def collect_credit(start: dt.date) -> None:
-    rows = _credit_rows(start)
-    if not rows:
-        raise RuntimeError("금융투자협회 신용융자 데이터 없음")
-    for series_id, name, col in CREDIT:
-        # 원 자료 단위는 백만원 → 조원
-        points = {f"{x['TMPV1'][:4]}-{x['TMPV1'][4:6]}-{x['TMPV1'][6:]}": round(x[col] / 1e6, 2) for x in rows if x.get(col)}
+    try:
+        rows = _credit_rows(start)
+    except Exception as e:
+        last = db.select("macro_observations", f"select=date&series_id=eq.{CREDIT[0][0]}&order=date.desc&limit=1") if db.URL else []
+        last_day = dt.date.fromisoformat(last[0]["date"]) if last else None
+        if last_day and (dt.date.today() - last_day).days <= CREDIT_STALE_DAYS:
+            print(f"[신용융자] 경고: 받지 못함, 저장된 마지막 값 {last_day} 유지 ({CREDIT_STALE_DAYS}일 넘으면 실패 처리): {e}")
+            return
+        raise
+    for i, (series_id, name) in enumerate(CREDIT):
+        points = {d: v[i] for d, v in rows.items() if v[i] and v[i] == v[i]}
         _save(series_id, name, "조원", "KR", points)
+    print(f"[신용융자] {len(rows)}일 저장, 마지막 {max(rows)}")
 
 
 # Yahoo 이력 시작 전의 사상 최고 종가. KOSDAQ은 Yahoo가 2000-10부터라 닷컴 고점(2000-03-10)이 빠져 있음

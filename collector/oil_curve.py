@@ -69,11 +69,13 @@ def collect_one(root: str, name: str, unit: str, start: dt.date) -> None:
     last_day = max(close.index)
     last_seen = {t: close[t].last_valid_index() for t in close.columns}
     # 먼 월물은 거래가 없는 날이 있어 3일까지는 직전 값으로 채움 (만기 뒤로는 안 채움)
-    filled = close.ffill(limit=3)
-    for t, d in last_seen.items():
-        filled.loc[[i for i in filled.index if i > d], t] = float("nan")
-    close = filled
+    # 만기 지난 월물만 마지막 거래일 뒤를 비움. 아직 살아 있는 월물은 오늘 체결 전이어도 직전 값으로 채움
+    # (예전엔 모든 월물을 마지막 체결일 뒤로 비워서, 아시아 시간 수집 때 브렌트 먼 월물이 오늘 줄에서 빠져 곡선이 2~4개만 남았음)
     expired = [t for t, d in last_seen.items() if d < last_day - dt.timedelta(days=5)]
+    filled = close.ffill(limit=3)
+    for t in expired:
+        filled.loc[[i for i in filled.index if i > last_seen[t]], t] = float("nan")
+    close = filled
     print(f"{name}: 월물 {len(close.columns)}개 받음 (만기 지난 월물 {len(expired)}개), 마지막 {last_day}")
 
     def strip_on(day) -> list[tuple[dt.date, float]]:
@@ -89,9 +91,16 @@ def collect_one(root: str, name: str, unit: str, start: dt.date) -> None:
 
     # 오늘 곡선
     strip = strip_on(last_day)
+    curve_day = last_day
+    if len(strip) < 6:  # 오늘 줄이 덜 찼으면 월물이 충분한 가장 최근 날로
+        for d in sorted(close.index, reverse=True)[1:6]:
+            if len(strip_on(d)) >= 6:
+                curve_day, strip = d, strip_on(d)
+                print(f"{name}: {last_day} 월물이 적어 {d} 곡선 사용")
+                break
     if len(strip) < 6:
         raise RuntimeError(f"{name} 곡선 월물 부족({len(strip)}개)")
-    _save(f"CURVE:{root}", f"{name} 선물 곡선 ({last_day})", unit, [(m.isoformat(), v) for m, v in strip], replace=True)
+    _save(f"CURVE:{root}", f"{name} 선물 곡선 ({curve_day})", unit, [(m.isoformat(), v) for m, v in strip], replace=True)
 
     # 스프레드 이력. 만기 지난 월물이 없으면 과거 날짜의 근월물을 알 수 없어서 최근 며칠만 씀
     days = sorted(close.index)
