@@ -354,7 +354,7 @@ def _credit_rows(start: dt.date) -> dict[str, tuple[float, float]]:
     raise RuntimeError(" / ".join(errors))
 
 
-CREDIT_STALE_DAYS = 14  # 출처가 막혀도 저장된 값이 이만큼 최근이면 전체 수집을 실패로 만들지 않음
+CREDIT_STALE_DAYS = 30  # 출처가 막혀도 저장된 값이 이만큼 최근이면 전체 수집을 실패로 만들지 않음
 
 
 def collect_credit(start: dt.date) -> None:
