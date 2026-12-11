@@ -87,7 +87,7 @@ def main() -> None:
         ("PDF 정리", cleanup.collect),
         ("지표 점검", macro_check.collect),  # 시험용: only="지표 점검"으로 실행
         ("공포탐욕 비교", sentiment.compare),
-        ("심리 지표", sentiment.collect),  # only="심리 지표"로 심리 탭만 다시 수집 (정기 수집은 투자지표 안에서)
+        ("심리 지표", lambda: sentiment.collect(start)),  # only="심리 지표"로 심리 탭만 다시 수집 (정기 수집은 투자지표 안에서)
         ("수출 품목 점검", exports.check),  # 시험용: HS코드 아래 품목명 출력  # 시험용: 예전·새 공포탐욕 계산을 출력만 함
     ]:
         if (only and name not in only) or (not only and name in ON_DEMAND):
