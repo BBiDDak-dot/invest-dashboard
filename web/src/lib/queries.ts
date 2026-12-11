@@ -244,6 +244,39 @@ export async function getExports(): Promise<MacroRow[]> {
   return series.map((s) => ({ ...s, history: by.get(s.series_id) ?? [] }));
 }
 
+// 심리 탭: 공포탐욕·신용융자 장기 이력 (최근 3년 일별, 그 전 주별로 저장됨)
+export async function getSentiment(years = 20): Promise<MacroRow[]> {
+  const series = (await select<MacroSeries>("macro_series", "select=*&or=(series_id.like.CNN:*,series_id.like.FG:*,series_id.like.KOFIA:*)")).sort(
+    (a, b) => (MACRO_ORDER.indexOf(a.series_id) + 1 || 99) - (MACRO_ORDER.indexOf(b.series_id) + 1 || 99),
+  );
+  return Promise.all(
+    series.map(async (s) => ({
+      ...s,
+      history: await selectAll<MacroObservation>(
+        "macro_observations",
+        `select=series_id,date,value&series_id=eq.${encodeURIComponent(s.series_id)}&date=gte.${daysAgo(365 * years + 7)}&order=date`,
+      ),
+    })),
+  );
+}
+
+// 기간을 자르고, 3년보다 긴 기간은 주별(주마다 마지막 값)로 맞춤.
+// 차트 x축이 점 순서 기준이라 최근 3년 일별 + 그 전 주별이 섞이면 최근 구간이 넓게 늘어나 보임
+export function sliceHistory(rows: MacroRow[], years: number): MacroRow[] {
+  const from = daysAgo(Math.round(365 * years));
+  const isoWeek = (d: string) => {
+    const t = new Date(d + "T00:00:00Z");
+    const day = (t.getUTCDay() + 6) % 7;
+    t.setUTCDate(t.getUTCDate() - day);
+    return t.toISOString().slice(0, 10);
+  };
+  return rows.map((r) => {
+    const h = r.history.filter((o) => o.date >= from);
+    if (years <= 3) return { ...r, history: h };
+    return { ...r, history: h.filter((o, i) => i === h.length - 1 || isoWeek(h[i + 1].date) !== isoWeek(o.date)) };
+  });
+}
+
 export async function getMdd(years = 20): Promise<MacroRow[]> {
   const series = (await select<MacroSeries>("macro_series", "select=*&series_id=like.MDD:*")).sort(
     (a, b) => (MACRO_ORDER.indexOf(a.series_id) + 1 || 99) - (MACRO_ORDER.indexOf(b.series_id) + 1 || 99),
