@@ -416,3 +416,31 @@ def collect(start: dt.date) -> None:
             failed.append(name)
     if failed:
         raise RuntimeError(f"심리 지표 실패: {', '.join(failed)}")
+
+
+def probe(_start: dt.date | None = None) -> None:
+    """시험용(only="심리 이력 점검"): 심리 지표 항목별로 출처가 얼마나 옛날까지 주는지 출력만 함."""
+    def show(name, fn):
+        try:
+            s = fn()
+            print(f"[이력] {name}: {s.index[0]} ~ {s.index[-1]}, {len(s)}개")
+        except Exception as e:
+            print(f"[이력] {name}: 실패 {str(e)[:200]}")
+
+    def cnn(start):
+        r = requests.get(f"https://production.dataviz.cnn.io/index/fearandgreed/graphdata/{start}",
+                         headers={**UA, "Referer": "https://edition.cnn.com/", "Origin": "https://edition.cnn.com"}, timeout=30)
+        r.raise_for_status()
+        return pd.Series({dt.datetime.fromtimestamp(p["x"] / 1000, dt.timezone.utc).date(): p["y"] for p in r.json()["fear_and_greed_historical"]["data"]}).sort_index()
+
+    for d in ["2011-01-01", "2018-01-01", "2020-01-01"]:
+        show(f"CNN {d}", lambda: cnn(d))
+    old = dt.date(1990, 1, 1)
+    for sid in ["BAMLH0A0HYM2", "BAA10Y", "BAMLC0A0CM", "VIXCLS", "VXNCLS"]:
+        show(f"FRED {sid}", lambda: _fred(sid, old))
+    for sym in ["^GSPC", "^IXIC", "^VIX", "^VXN", "IEF", "^KS11", "^KQ11", "148070.KS", "114820.KS", "^KS200"]:
+        show(f"Yahoo {sym}", lambda: yf.Ticker(sym).history(period="max")["Close"].dropna().pipe(lambda s: s.set_axis(s.index.date)))
+    show("수급 market_flows KOSPI", lambda: _flows_series("KOSPI"))
+    for name, fn in [("freesis", _freesis_rows), ("공공데이터", _datago_rows)]:
+        show(f"신용융자 {name} 1998~", lambda: pd.Series({k: v[0] for k, v in fn(dt.date(1998, 1, 1)).items()}).sort_index())
+    show("신용융자 DB", lambda: pd.Series({r["date"]: r["value"] for r in db.select("macro_observations", f"select=date,value&series_id=eq.{CREDIT[0][0]}&order=date&limit=5000")}))
