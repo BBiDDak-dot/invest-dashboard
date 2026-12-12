@@ -11,6 +11,7 @@
 """
 
 import datetime as dt
+import io
 import math
 import os
 import urllib.parse
@@ -61,6 +62,51 @@ def collect_cnn(start: dt.date) -> None:
     now = d["fear_and_greed"]
     points[now["timestamp"][:10]] = round(now["score"], 1)
     _save(CNN_ID, "미국 공포탐욕지수 (CNN, S&P 500 기준)", "점", "US", points)
+    first = db.select("macro_observations", f"select=date&series_id=eq.{CNN_ID}&order=date&limit=1") if db.URL else []
+    if not first or first[0]["date"] > "2011-02-01":
+        # CNN 서버는 최근 기간만 줌(옛 날짜로 요청하면 500) → 이전 이력은 공개 보관본으로 한 번 채움
+        old = cnn_archive()
+        old = _thin(old[old.index < dt.date.today() - dt.timedelta(days=DAILY_DAYS)])
+        _save(CNN_ID, "미국 공포탐욕지수 (CNN, S&P 500 기준)", "점", "US", {d.isoformat(): round(float(v), 1) for d, v in old.items()})
+        print(f"[CNN] 보관본 이력 {old.index[0]}~{old.index[-1]} {len(old)}개 저장")
+
+
+# CNN 공식 이력 보관본: 2011-01~2021-01은 여러 사이트 수집본을 합친 값(정수), 2021-02~는 CNN 서버 값 그대로 (매 평일 갱신)
+CNN_ARCHIVE = "https://raw.githubusercontent.com/whit3rabbit/fear-greed-data/main/fear-greed.csv"
+
+
+def cnn_archive() -> pd.Series:
+    df = pd.read_csv(io.StringIO(requests.get(CNN_ARCHIVE, timeout=60).text))
+    s = pd.Series(df["Fear Greed"].astype(float).values, index=pd.to_datetime(df["Date"]).dt.date).dropna()
+    return s[~s.index.duplicated(keep="last")].sort_index()
+
+
+LONG_YEARS = 20  # 심리 지표 장기 이력 (MDD와 같음)
+DAILY_DAYS = 1100  # 최근 3년은 일별, 그 전은 주별 마지막 거래일만 저장
+
+
+def _thin(s: pd.Series) -> pd.Series:
+    """주마다 마지막 거래일 값만 남김."""
+    week = pd.Series(["%d-%02d" % d.isocalendar()[:2] for d in s.index], index=s.index)
+    return s[~week.duplicated(keep="last")]
+
+
+def _long_points(s: pd.Series) -> dict[str, float]:
+    today = dt.date.today()
+    s = s[s.index >= today - dt.timedelta(days=365 * LONG_YEARS + 5)]
+    daily_since = today - dt.timedelta(days=DAILY_DAYS)
+    s = pd.concat([_thin(s[s.index < daily_since]), s[s.index >= daily_since]])
+    return {d.isoformat(): round(float(v), 1) for d, v in s.items()}
+
+
+def _db_series(series_id: str) -> pd.Series:
+    out, off = {}, 0
+    while True:  # PostgREST는 한 번에 1000행까지
+        rows = db.select("macro_observations", f"select=date,value&series_id=eq.{series_id}&order=date&limit=1000&offset={off}")
+        out.update({dt.date.fromisoformat(r["date"]): r["value"] for r in rows if r["value"] is not None})
+        if len(rows) < 1000:
+            return pd.Series(out, dtype=float).sort_index()
+        off += 1000
 
 
 Z_WINDOW, Z_MIN = 756, 252  # 각 항목을 최근 3년과 비교 (이력이 짧으면 1년부터)
@@ -160,21 +206,9 @@ def _fred(series: str, start: dt.date) -> pd.Series:
     return pd.Series(dict(obs)).sort_index()
 
 
-_CREDIT_CACHE: dict[dt.date, object] = {}
-
-
-def _credit_series(market: str, start: dt.date) -> pd.Series:
-    if start not in _CREDIT_CACHE:  # KOSPI·KOSDAQ이 같은 응답을 씀. 실패도 기억해서 두 번 기다리지 않게
-        try:
-            _CREDIT_CACHE[start] = _credit_rows(start)
-        except Exception as e:
-            _CREDIT_CACHE[start] = e
-    rows = _CREDIT_CACHE[start]
-    if isinstance(rows, Exception):
-        raise rows
-    i = {"KOSPI": 0, "KOSDAQ": 1}[market]
-    s = pd.Series({dt.date.fromisoformat(d): v[i] for d, v in rows.items() if v[i]})
-    return s.sort_index()
+def _credit_series(market: str) -> pd.Series:
+    # 신용융자 수집(collect_credit)이 먼저 저장한 값을 씀
+    return _db_series(CREDIT[{"KOSPI": 0, "KOSDAQ": 1}[market]][0])
 
 
 def _flows_series(market: str) -> pd.Series:
@@ -196,44 +230,37 @@ def own_inputs(symbol: str, vol_symbol: str | None, start: dt.date) -> dict[str,
     parts = price_parts(close, vol, bond)
     if korea:
         market = "KOSPI" if symbol == "^KS11" else "KOSDAQ"
-        credit = _try("신용융자", lambda: _credit_series(market, start))
+        credit = _try("신용융자", lambda: _credit_series(market))
         if credit is not None:
             parts["신용융자"] = credit.reindex(close.index).ffill().pct_change(20)  # 빚내서 사는 돈이 빨리 늘면 탐욕
         flows = _try("수급", lambda: _flows_series(market))
         if flows is not None:
             parts["수급"] = flows.reindex(close.index).rolling(20, min_periods=15).sum()  # 외국인+기관 20일 순매수(억원)
     else:
-        hy = _try("하이일드 스프레드", lambda: _fred("BAMLH0A0HYM2", start))
-        if hy is not None:
-            parts["정크본드"] = -hy.reindex(close.index).ffill()  # CNN: 정크본드 수요. 스프레드가 좁을수록 탐욕
+        # CNN: 정크본드 수요. 하이일드 스프레드(BAMLH0A0HYM2)는 FRED가 최근 3년만 줘서(ICE 라이선스)
+        # 1986년부터 있는 무디스 Baa 회사채−10년물 금리차로 대신함. 스프레드가 좁을수록 탐욕
+        cs = _try("회사채 스프레드", lambda: _fred("BAA10Y", start))
+        if cs is not None:
+            parts["회사채"] = -cs.reindex(close.index).ffill()
     return {k: v.reindex(close.index) for k, v in parts.items()} | {"_close": close, "_vol": vol}
 
 
-OWN_DAYS = 1100  # 계산 방식이 바뀌어도 화면 3년치가 같은 방식이 되게 매번 3년치를 다시 저장
-FETCH_DAYS = 365 * 6  # 3년 기준 z + 3년 기준 크기 조정 + 125일선
+OWN_DAYS = 1100  # 비교(compare) 기본 기간
+FETCH_START = dt.date(1995, 1, 1)  # 20년 저장 + 3년 백분위 + 52주 범위를 계산할 만큼 앞에서부터
 
 
 def collect_own(start: dt.date) -> None:
-    start = min(start, dt.date.today() - dt.timedelta(days=OWN_DAYS))
-    fetch_from = dt.date.today() - dt.timedelta(days=FETCH_DAYS)
+    # 계산 방식이 바뀌어도 화면 전체가 같은 방식이 되게 매번 20년치를 다시 저장
     for series_id, name, symbol, vol_symbol in OWN_INDEXES:
-        inp = own_inputs(symbol, vol_symbol, fetch_from)
+        inp = own_inputs(symbol, vol_symbol, FETCH_START)
         parts = {k: v for k, v in inp.items() if not k.startswith("_")}
         score = fear_greed(parts)
-        print(f"[공포탐욕] {name}: 항목 {', '.join(parts)} / 현재 {score.iloc[-1]:.1f}")
-        score = score[score.index >= start]
-        _save(series_id, name, "점", "KR" if "KOS" in series_id else "US", {d.isoformat(): round(float(v), 1) for d, v in score.items()})
-
-
-def _cnn_history() -> pd.Series:
-    start = dt.date.today() - dt.timedelta(days=OWN_DAYS)
-    r = requests.get(
-        f"https://production.dataviz.cnn.io/index/fearandgreed/graphdata/{start.isoformat()}",
-        headers={**UA, "Referer": "https://edition.cnn.com/", "Origin": "https://edition.cnn.com"},
-        timeout=30,
-    )
-    r.raise_for_status()
-    return pd.Series({dt.datetime.fromtimestamp(p["x"] / 1000, dt.timezone.utc).date(): p["y"] for p in r.json()["fear_and_greed_historical"]["data"]}).sort_index()
+        starts = ", ".join(f"{k} {v.dropna().index[0]}" for k, v in parts.items() if len(v.dropna()))
+        print(f"[공포탐욕] {name}: 항목 시작일 {starts} / 점수 {score.index[0]}~ / 현재 {score.iloc[-1]:.1f}")
+        points = _long_points(score)
+        # 예전에 일별로 저장된 3년 이전 값은 지우고 주별로 다시 씀
+        db.delete("macro_observations", f"series_id=eq.{series_id}&date=lt.{(dt.date.today() - dt.timedelta(days=DAILY_DAYS)).isoformat()}")
+        _save(series_id, name, "점", "KR" if "KOS" in series_id else "US", points)
 
 
 def _stats(s: pd.Series) -> str:
@@ -241,38 +268,34 @@ def _stats(s: pd.Series) -> str:
 
 
 def compare(_start: dt.date | None = None) -> None:
-    """시험용(only="공포탐욕 비교"): 예전·새 방식 값을 출력만 하고 저장하지 않음.
+    """시험용(only="공포탐욕 비교"): 계산 결과를 출력만 하고 저장하지 않음.
 
-    S&P 500에 같은 계산을 해 CNN 지수와 얼마나 비슷한지(상관계수·평균 차이)로 방식을 검증함.
+    S&P 500에 같은 계산을 해 CNN 지수(2011~ 보관본)와 얼마나 비슷한지(상관계수·평균 차이)를 최근 3년·전체로 봄.
     """
-    fetch_from = dt.date.today() - dt.timedelta(days=FETCH_DAYS)
-    since = dt.date.today() - dt.timedelta(days=OWN_DAYS)
-    cnn = _try("CNN", _cnn_history)
+    cnn = _try("CNN", cnn_archive)
+    since3 = dt.date.today() - dt.timedelta(days=OWN_DAYS)
     for name, symbol, vol_symbol in [("S&P 500", "^GSPC", "^VIX")] + [(n.split()[0], s, v) for _, n, s, v in OWN_INDEXES]:
-        inp = own_inputs(symbol, vol_symbol, fetch_from)
+        inp = own_inputs(symbol, vol_symbol, FETCH_START)
         parts = {k: v for k, v in inp.items() if not k.startswith("_")}
-        old = fear_greed_v1(inp["_close"], inp["_vol"])
-        old = old[old.index >= since]
-        variants = {"예전": old}
-        for m in ["rank3y", "rank1y", "z"]:
+        print(f"\n== {name} (항목: {', '.join(f'{k} {v.dropna().index[0]}~' for k, v in parts.items() if len(v.dropna()))}) ==")
+        for m in ["rank3y", "rank1y"]:
             v = fear_greed(parts, m)
-            variants[m] = v[v.index >= since]
-        new = variants["rank3y"]
-        print(f"\n== {name} (항목: {', '.join(parts)}) ==")
-        for label, sr in variants.items():
-            line = f"  {label:6s}: {_stats(sr)}"
-            if name == "S&P 500" and cnn is not None:
-                j = pd.concat([sr, cnn[cnn.index >= since]], axis=1, join="inner").dropna()
-                line += f" | CNN 대비 상관 {j.iloc[:, 0].corr(j.iloc[:, 1]):.2f}, 평균 차이 {(j.iloc[:, 0] - j.iloc[:, 1]).abs().mean():.1f}점"
-            print(line)
+            for label, since in [("최근 3년", since3), ("2011~", dt.date(2011, 1, 1)), ("전체", dt.date(1900, 1, 1))]:
+                sr = v[v.index >= since]
+                line = f"  {m} {label:6s} ({sr.index[0]}~): {_stats(sr)}"
+                if name == "S&P 500" and cnn is not None:
+                    j = pd.concat([sr, cnn], axis=1, join="inner").dropna()
+                    line += f" | CNN 대비 상관 {j.iloc[:, 0].corr(j.iloc[:, 1]):.2f}, 평균 차이 {(j.iloc[:, 0] - j.iloc[:, 1]).abs().mean():.1f}점"
+                print(line)
         if name == "S&P 500" and cnn is not None:
-            print(f"  CNN   : {_stats(cnn[cnn.index >= since])}")
-        # 항목별 현재 z (어떤 요인이 점수를 움직이는지)
-        print("  항목 점수(3년 백분위): " + ", ".join(f"{k} {_rank(v).dropna().iloc[-1]:.0f}" for k, v in parts.items() if len(_rank(v).dropna())))
-        # 최근 월말 값 비교
-        for d in sorted({x.replace(day=1) for x in new.index})[-12:]:
-            m_old, m_new = old[old.index >= d], new[new.index >= d]
-            print(f"    {d:%Y-%m} 첫날  예전 {m_old.iloc[0]:5.1f}  새 {m_new.iloc[0]:5.1f}")
+            print(f"  CNN 2011~: {_stats(cnn)}")
+        # 큰 하락장 저점 근처 값 (장기 이력이 말이 되는지)
+        v = fear_greed(parts)
+        for d in ["2008-10-10", "2011-08-08", "2015-08-24", "2018-12-24", "2020-03-16", "2022-06-16", "2022-10-12", "2025-04-08"]:
+            x = v[v.index <= dt.date.fromisoformat(d)]
+            if len(x):
+                c = cnn[cnn.index <= dt.date.fromisoformat(d)].iloc[-1] if name == "S&P 500" and cnn is not None and cnn.index[0] <= dt.date.fromisoformat(d) else None
+                print(f"    {d}: {x.iloc[-1]:5.1f}" + (f" (CNN {c:.0f})" if c is not None else ""))
 
 
 def _freesis_rows(start: dt.date) -> dict[str, tuple[float, float]]:
@@ -358,6 +381,10 @@ CREDIT_STALE_DAYS = 30  # 출처가 막혀도 저장된 값이 이만큼 최근�
 
 
 def collect_credit(start: dt.date) -> None:
+    stored = db.select("macro_observations", f"select=date&series_id=eq.{CREDIT[0][0]}&order=date&limit=1") if db.URL else []
+    if not stored or stored[0]["date"] > (dt.date.today() - dt.timedelta(days=365 * LONG_YEARS - 30)).isoformat():
+        # 장기 이력이 비어 있으면 출처가 주는 만큼 20년 전부터 요청 (출처가 막혀 있으면 아래에서 실패 처리)
+        start = min(start, dt.date.today() - dt.timedelta(days=365 * LONG_YEARS))
     try:
         rows = _credit_rows(start)
     except Exception as e:
@@ -408,7 +435,7 @@ def collect_mdd(start: dt.date) -> None:
 
 def collect(start: dt.date) -> None:
     failed = []
-    for name, job in [("CNN", collect_cnn), ("자체 공포탐욕", collect_own), ("신용융자", collect_credit), ("MDD", collect_mdd)]:
+    for name, job in [("CNN", collect_cnn), ("신용융자", collect_credit), ("자체 공포탐욕", collect_own), ("MDD", collect_mdd)]:
         try:
             job(start)
         except Exception as e:  # 한 출처가 막혀도 나머지는 저장
@@ -416,3 +443,4 @@ def collect(start: dt.date) -> None:
             failed.append(name)
     if failed:
         raise RuntimeError(f"심리 지표 실패: {', '.join(failed)}")
+

@@ -37,7 +37,7 @@ SAMPLE_WATCHLIST = [
 ]
 
 
-ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검", "반도체 현물가 백필"}  # 정기 수집에선 빼고 only로 부를 때만 실행
+ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검", "반도체 현물가 백필", "심리 지표"}  # 정기 수집에선 빼고 only로 부를 때만 실행
 # 자주 도는 가벼운 수집(--group fast, 1시간마다): 장중에 새로 생기는 것만. 나머지는 하루 두 번 전체 수집 때
 FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑", "OpenRouter 토큰", "반도체 현물가"}
 # 수급은 장 마감 뒤(16시 KST~) 빠른 수집에도 넣음: 전체 수집 예약이 GitHub에서 빠져도 그날 수급이 들어오게
@@ -87,6 +87,7 @@ def main() -> None:
         ("PDF 정리", cleanup.collect),
         ("지표 점검", macro_check.collect),  # 시험용: only="지표 점검"으로 실행
         ("공포탐욕 비교", sentiment.compare),
+        ("심리 지표", lambda: sentiment.collect(start)),  # only="심리 지표"로 심리 탭만 다시 수집 (정기 수집은 투자지표 안에서)
         ("수출 품목 점검", exports.check),  # 시험용: HS코드 아래 품목명 출력  # 시험용: 예전·새 공포탐욕 계산을 출력만 함
     ]:
         if (only and name not in only) or (not only and name in ON_DEMAND):
