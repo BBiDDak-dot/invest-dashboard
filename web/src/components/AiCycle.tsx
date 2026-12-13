@@ -266,3 +266,48 @@ function SemiBox({ row, color }: { row: MacroRow; color: string }) {
     </Box>
   );
 }
+
+// 삼성전자·SK하이닉스 12M Fwd EPS: 과거는 월말(컨센서스 추이), 기록 시작 뒤로는 매일
+const FEPS = [
+  { code: "005930", name: "삼성전자" },
+  { code: "000660", name: "SK하이닉스" },
+];
+
+// target 날짜 이전 마지막 값 대비 변화율
+function changeSince(h: { date: string; value: number }[], days: number) {
+  const last = h.at(-1);
+  if (!last) return null;
+  const t = new Date(last.date);
+  t.setDate(t.getDate() - days);
+  const iso = t.toISOString().slice(0, 10);
+  const prev = [...h].reverse().find((x) => x.date <= iso);
+  return prev && prev.value ? (last.value / prev.value - 1) * 100 : null;
+}
+
+export function FwdEpsCards({ rows }: { rows: MacroRow[] }) {
+  const items = FEPS.map((s) => ({ ...s, row: find(rows, `AI:FEPS:${s.code}`) })).filter((s) => s.row && s.row.history.length);
+  if (!items.length) return <Empty>12M Fwd EPS 데이터 없음. 다음 수집(반도체 Fwd EPS) 때 채워짐.</Empty>;
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {items.map((s, i) => {
+        const h = s.row!.history;
+        const last = h.at(-1)!;
+        const peak = h.reduce((a, b) => (b.value > a.value ? b : a));
+        return (
+          <Box key={s.code} title={`${s.name} 12M Fwd EPS (원)`} date={md(last.date)}>
+            <div className="mb-1 text-xl font-semibold tabular-nums">
+              {num(last.value, 0)}원
+              <Pct v={changeSince(h, 30)} label="1개월" />
+              <Pct v={changeSince(h, 91)} label="3개월" />
+              <Pct v={changeSince(h, 365)} label="1년" />
+            </div>
+            <div className="mb-2 text-xs text-zinc-500 tabular-nums">
+              최고 {num(peak.value, 0)}원 ({md(peak.date)}) · 기록 {h.length}개, {md(h[0].date)}~
+            </div>
+            <LineChart labels={h.map((x) => x.date)} series={[{ name: s.name, color: COLORS[i], values: h.map((x) => x.value), dots: h.length <= 60 }]} height={220} decimals={0} />
+          </Box>
+        );
+      })}
+    </div>
+  );
+}

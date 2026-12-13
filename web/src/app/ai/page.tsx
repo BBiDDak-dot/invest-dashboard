@@ -1,4 +1,4 @@
-import { CapexCards, OpenRouterCards, RampCards, SemiSpotCards, TsmcCard } from "@/components/AiCycle";
+import { CapexCards, FwdEpsCards, OpenRouterCards, RampCards, SemiSpotCards, TsmcCard } from "@/components/AiCycle";
 import { ArrSection } from "@/components/ArrSection";
 import { Card } from "@/components/Card";
 import { SetupNotice } from "@/components/SetupNotice";
@@ -37,6 +37,14 @@ export default async function AiPage() {
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
           마이크로소프트·알파벳·아마존·메타·오라클의 현금흐름표 &quot;유형자산 취득&quot;(SEC XBRL). 금융리스로 들여온 서버·데이터센터는 빠져 있어 회사 발표 CAPEX보다 작을 수 있음.
           회계연도가 달라(마소 6월, 오라클 5월 결산) 분기말이 속한 달력 분기로 묶음. YoY는 4분기 전 대비.
+        </p>
+      </Card>
+      <Card title="메모리 실적 기대: 삼성전자·SK하이닉스 12M Fwd EPS">
+        <FwdEpsCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          증권사 컨센서스(와이즈리포트) 연간 EPS 추정치를 앞으로 12개월로 가중한 값(올해 결산 추정치×남은 기간 비율 + 내년 결산 추정치×나머지). 애널리스트들이 이익 전망을
+          올리는 중인지(실적 상향 사이클) 내리는 중인지 보는 용도이고, 주가÷이 값이 12M Fwd PER. 과거분은 와이즈리포트 컨센서스 추이의 월말 평균으로 다시 계산한 값(공개 범위까지),
+          기록 시작 뒤로는 수집 때마다 그날 값을 쌓음(지배주주 기준, 원). Source: 와이즈리포트(네이버 증권 기업정보).
         </p>
       </Card>
       <Card title="AI 메모리: DRAM·NAND 현물가">

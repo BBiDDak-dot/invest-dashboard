@@ -9,6 +9,7 @@
 
 import datetime as dt
 import json
+import time
 
 import requests
 
@@ -24,14 +25,25 @@ def _kst_today() -> dt.date:
     return (dt.datetime.utcnow() + dt.timedelta(hours=9)).date()
 
 
+def _retry(fn, tries: int = 3):
+    """와이즈리포트가 가끔 접속 시간 초과 → 잠깐 쉬고 다시."""
+    for i in range(tries):
+        try:
+            return fn()
+        except requests.RequestException:
+            if i == tries - 1:
+                raise
+            time.sleep(5 * (i + 1))
+
+
 def _consensus(code: str, yymm: str, at: dt.date) -> dict[str, float]:
     """결산 yymm EPS 추정치의 월말 평균 {날짜: 값} (at 기준 지난 1년)."""
-    r = requests.get(
+    r = _retry(lambda: requests.get(
         "https://navercomp.wisereport.co.kr/v2/company/ajax/cF5002.aspx",
         params={"cmp_cd": code, "dt": at.strftime("%Y%m%d"), "yymm": yymm, "frq": "Y", "acc_cd": EPS_ACC, "fingubun": "MAIN", "chartType": "svg"},
         headers={**UA, "Referer": f"https://navercomp.wisereport.co.kr/v2/company/c1050001.aspx?cmp_cd={code}"},
         timeout=20,
-    )
+    ))
     try:
         c = json.loads(json.loads(r.text)["chart1"])
     except (ValueError, KeyError, TypeError):
@@ -39,8 +51,8 @@ def _consensus(code: str, yymm: str, at: dt.date) -> dict[str, float]:
     return {d.replace("/", "-"): float(v) for d, v in zip(c.get("categories") or [], c.get("avg") or []) if v is not None}
 
 
-def _history(code: str, today: dt.date, years: int = 3) -> dict[str, float]:
-    """지난 years년 월말 12M Fwd EPS. dt를 1년씩 당겨 불러 이어 붙임(공개 범위까지만 채워짐)."""
+def _history(code: str, today: dt.date, years: int = 2) -> dict[str, float]:
+    """지난 years년 월말 12M Fwd EPS. dt를 1년씩 당겨 불러 이어 붙임. 2026-12 확인 기준 2025-01 이전은 비어 있음(약 2년만 공개)."""
     hist: dict[str, dict[str, float]] = {}  # 결산일 → {월말: EPS}
     for back in range(years):
         at = today.replace(year=today.year - back)
@@ -63,7 +75,7 @@ def collect() -> None:
                                for c, n in STOCKS])
     for code, name in STOCKS:
         sid = f"AI:FEPS:{code}"
-        annual = _annual(code)
+        annual = _retry(lambda: _annual(code))
         fe = fwd_12m(annual, "eps", today)
         if fe is None:
             raise RuntimeError(f"{name} 연간 EPS 추정치 없음: {annual}")
@@ -81,8 +93,8 @@ def collect() -> None:
 def probe() -> None:
     """컨센서스 추이가 얼마나 과거까지 나오는지 출력만 함."""
     today = _kst_today()
-    for back in (0, 1, 2, 4):
+    for back in (0, 1, 2):
         at = today.replace(year=today.year - back)
         got = _consensus("005930", f"{at.year}12", at)
         print(f"[EPS 점검] dt={at} yymm={at.year}12 → {len(got)}개 {list(got.items())[:3]} ... {list(got.items())[-2:]}", flush=True)
-    print(f"[EPS 점검] 삼성 월말 12M Fwd 이력: {_history('005930', today, 5)}", flush=True)
+    print(f"[EPS 점검] 삼성 월말 12M Fwd 이력: {_history('005930', today)}", flush=True)
