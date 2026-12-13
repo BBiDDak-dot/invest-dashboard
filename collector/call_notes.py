@@ -354,7 +354,7 @@ def gather(since: dt.date, today: dt.date, done: set[str], sample: bool = False)
             it["published_at"] = when
         elif "_aid" in it:
             a = _article(it["_aid"])
-            it["_text"], it["title"], it["blog"] = (a["text"], a["title"], a["source"] or "뉴스") if a else ("", "", "")
+            it["_text"], it["title"], it["blog"] = (a["text"], a["title"], re.sub(r"\s*\|\s*네이버$", "", a["source"] or "") or "뉴스") if a else ("", "", "")
             it["published_at"] = a.get("when") if a else None
             # 회사 이름과 컨콜·주총 말이 본문 앞쪽에 있는 기사만
             if it["_text"] and not (any(x in it["_text"][:1500] + it["title"] for x in it["_names"]) and CALL_WORD.search(it["title"] + it["_text"][:1500])):
