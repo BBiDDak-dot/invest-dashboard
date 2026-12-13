@@ -306,3 +306,21 @@ export type CalendarEvent = {
   tentative: boolean;
   source: "auto" | "manual";
 };
+
+export type CallNote = {
+  id: string;
+  url: string;
+  title: string;
+  title_ko: string | null;
+  blog: string | null;
+  source: string | null;
+  lang: string | null;
+  company: string | null;
+  region: string | null;
+  kind: string | null;
+  season: string | null;
+  published_at: string | null;
+  score: number | null;
+  points: string[] | null;
+  tech: string[] | null;
+};

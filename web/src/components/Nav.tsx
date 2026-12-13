@@ -15,6 +15,7 @@ const links = [
   { href: "/news", label: "뉴스" },
   { href: "/disclosures", label: "공시" },
   { href: "/earnings", label: "실적 스크리닝" },
+  { href: "/calls", label: "컨콜 후기" },
   { href: "/reports", label: "리포트" },
 ];
 
