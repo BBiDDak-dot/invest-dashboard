@@ -11,7 +11,7 @@ export default async function ExportsPage() {
     <>
       <SetupNotice />
       <Card title="이번 달 수출 잠정치 (관세청 10일 단위)">
-        <ExportPrelim rows={prelim} />
+        <ExportPrelim rows={prelim} priceItems={items} />
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
           1~10일분은 11일, 1~20일분은 21일, 월 전체는 다음 달 1일에 나오는 관세청 잠정치(수출신고수리일 기준, 그 달 1일부터 누계). 10대 품목 단위라 반도체는 전체로만 나옴.
           조업일수 차이는 보정 안 함. 전월까지는 정정분이 반영돼 조금씩 바뀜.
