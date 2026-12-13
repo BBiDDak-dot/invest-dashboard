@@ -66,7 +66,9 @@ SYSTEM = """너는 반도체·소부장(소재·부품·장비) 산업 애널리
 3 = 컨콜·주총 Q&A나 경영진 발언을 구체적으로 정리했고 제품·공정·고객·수요·가격·CAPA·로드맵 정보가 풍부함 (컨콜 전사 원문도 3)
 2 = 컨콜·실적 발표 내용을 정리했지만 기술 정보는 보통
 1 = 실적 숫자·주가 위주, 뉴스 재가공, 짧은 감상
-0 = 무관, 광고, 같은 문장 반복하는 자동 생성 글, 다른 회사 이야기
+0 = 무관, 광고, 같은 문장 반복하는 자동 생성 글, 다른 회사 이야기.
+    컨콜·주총·IR·실적 발표를 다루지 않은 글(기술 분석·학회 리뷰 등)은 내용이 좋아도 0
+    발표 전 일정 안내·미리보기 글은 1
 
 company: 글의 주인공 기업. 주어진 대상 목록 이름 그대로 (없으면 빈 문자열)
 kind: 컨콜 / 주총 / IR / 실적발표 / 기타
@@ -345,7 +347,7 @@ def gather(since: dt.date, today: dt.date, done: set[str], sample: bool = False)
             it["published_at"] = when
         elif it.get("_fool"):
             it["_text"], title = fool_body(it["url"])
-            it["title"] = title or it["title"]
+            it["title"] = re.sub(r"\s*\|\s*The Motley Fool$", "", title) or it["title"]
         else:
             it["_text"] = it["_body"]
         return it
@@ -389,7 +391,7 @@ def collect() -> None:
             "source": it["source"], "lang": it["lang"], "company": it.get("company"), "region": it["region"],
             "kind": it["kind"], "season": season(it["published_at"].astimezone(KST).date()),
             "published_at": it["published_at"].isoformat(), "score": it["score"], "points": it["points"], "tech": it["tech"],
-            "selected": bool(it.get("company")) and it["score"] >= 2, "model": it["model"],
+            "selected": bool(it.get("company")) and it["kind"] != "기타" and it["score"] >= 2, "model": it["model"],
         })
     db.upsert("call_notes", rows)
     picked = [r for r in rows if r["selected"]]

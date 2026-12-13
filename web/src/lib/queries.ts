@@ -4,6 +4,7 @@ import {
   select,
   selectAll,
   type CalendarEvent,
+  type CallNote,
   type Disclosure,
   type EarningsReport,
   type EarningsRow,
@@ -323,6 +324,18 @@ export async function getNewsClips(days: number): Promise<NewsClip[]> {
     "news_clips",
     `select=id,url,title,title_ko,summary,source,region,published_at,collected_at,category,industry,score,what,companies&selected=is.true&collected_at=gte.${daysAgo(days)}&order=published_at.desc.nullslast&limit=1000`,
   );
+}
+
+// 컨콜 후기 (선별된 글 전체, 시즌·회사별로 화면에서 묶음). 표가 아직 없으면 null
+export async function getCallNotes(): Promise<CallNote[] | null> {
+  try {
+    return await selectAll<CallNote>(
+      "call_notes",
+      "select=id,url,title,title_ko,blog,source,lang,company,region,kind,season,published_at,score,points,tech&selected=is.true&order=published_at.desc",
+    );
+  } catch {
+    return null;
+  }
 }
 
 export async function getNewsNotes(): Promise<NewsNote[]> {
