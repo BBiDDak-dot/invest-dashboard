@@ -130,12 +130,20 @@ def _id(url: str) -> str:
 
 
 # ---------- 네이버 블로그 ----------
+STATS: dict[str, int] = {}
+
+
 def naver_search(query: str, start: dt.date, end: dt.date) -> list[dict]:
     d1, d2 = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
-    page = _get(
-        "https://search.naver.com/search.naver?ssc=tab.blog.all&sm=tab_opt"
-        f"&query={requests.utils.quote(query)}&nso=so%3Ar%2Cp%3Afrom{d1}to{d2}"
-    )
+    url = ("https://search.naver.com/search.naver?ssc=tab.blog.all&sm=tab_opt"
+           f"&query={requests.utils.quote(query)}&nso=so%3Ar%2Cp%3Afrom{d1}to{d2}")
+    try:
+        r = requests.get(url, headers=BROWSER, timeout=20)
+        page = r.text if r.ok else ""
+        STATS[f"{r.status_code}{'' if 'ugcItem' in page else ' 결과없음'}"] = STATS.get(f"{r.status_code}{'' if 'ugcItem' in page else ' 결과없음'}", 0) + 1
+    except requests.RequestException:
+        page = ""
+        STATS["오류"] = STATS.get("오류", 0) + 1
     out, seen = [], set()
     for chunk in page.split('data-template-id="ugcItem"')[1:]:
         m = re.search(r'href="(https://blog\.naver\.com/([A-Za-z0-9_-]+)/(\d+))"[^>]*>\s*<span[^>]*headline1[^>]*>([\s\S]*?)</span>', chunk)
@@ -194,7 +202,8 @@ def naver_items(since: dt.date, today: dt.date) -> list[dict]:
                 "id": _id(h["url"]), "url": h["url"], "title": h["title"], "blog": h["blog"], "source": "네이버 블로그",
                 "lang": "ko", "company": h["company"], "region": h["region"], "_post": (h["blog_id"], h["log_no"]), "_desc": h["desc"],
             })
-    print(f"[컨콜 후기] 네이버 블로그 후보 {len(items)}건 ({len(jobs)}번 검색)")
+    raw = {n: len(b) for n, b in by_company.items() if b}
+    print(f"[컨콜 후기] 네이버 블로그 후보 {len(items)}건 ({len(jobs)}번 검색, 응답 {STATS}, 회사별 {raw})")
     return items
 
 
@@ -362,6 +371,9 @@ def gather(since: dt.date, today: dt.date, done: set[str], sample: bool = False)
 
 def probe() -> None:
     today = dt.date.today()
+    if os.environ.get("CALL_PROBE") != "sample":  # 전체 검색 통계만
+        naver_items(season_start(FIRST_SEASON), today)
+        return
     items = gather(season_start(FIRST_SEASON), today, set(), sample=True)
     for it in items:
         print(f"- {it['source']} | {it.get('company')} | {it['published_at']} | {it['title'][:70]} | 본문 {len(it['_text'])}자")
