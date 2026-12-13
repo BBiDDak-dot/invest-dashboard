@@ -56,7 +56,8 @@ FEEDS = [
     ("Chipstrat", "https://www.chipstrat.com/feed"),
 ]
 FEED_WORD = re.compile(r"earnings|quarter|\bQ[1-4]\b|\bF?Q[1-4]\s?'?\d{2}|conference call|guidance|investor day|shareholder", re.I)
-PER_COMPANY = 8  # 회사마다 검색 결과에서 볼 글 수 (네이버 검색 순서대로)
+GAP = 3  # 네이버 검색 사이 쉬는 초
+PER_COMPANY = 12  # 회사마다 검색 결과에서 볼 글 수 (네이버 검색 순서대로)
 FIRST_SEASON = "2026.3Q"  # 처음 실행 때 이 시즌부터 채움
 
 SYSTEM = """너는 반도체·소부장(소재·부품·장비) 산업 애널리스트다. 기술을 깊이 공부하려는 투자자를 위해,
@@ -137,13 +138,18 @@ def naver_search(query: str, start: dt.date, end: dt.date) -> list[dict]:
     d1, d2 = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
     url = ("https://search.naver.com/search.naver?ssc=tab.blog.all&sm=tab_opt"
            f"&query={requests.utils.quote(query)}&nso=so%3Ar%2Cp%3Afrom{d1}to{d2}")
-    try:
-        r = requests.get(url, headers=BROWSER, timeout=20)
-        page = r.text if r.ok else ""
-        STATS[f"{r.status_code}{'' if 'ugcItem' in page else ' 결과없음'}"] = STATS.get(f"{r.status_code}{'' if 'ugcItem' in page else ' 결과없음'}", 0) + 1
-    except requests.RequestException:
-        page = ""
-        STATS["오류"] = STATS.get("오류", 0) + 1
+    page = ""
+    for wait in (0, 60, 180):  # 네이버는 연달아 검색하면 403 → 쉬었다가 다시
+        time.sleep(wait)
+        try:
+            r = requests.get(url, headers=BROWSER, timeout=20)
+        except requests.RequestException:
+            STATS["오류"] = STATS.get("오류", 0) + 1
+            continue
+        STATS[str(r.status_code)] = STATS.get(str(r.status_code), 0) + 1
+        if r.status_code != 403:
+            page = r.text if r.ok else ""
+            break
     out, seen = [], set()
     for chunk in page.split('data-template-id="ugcItem"')[1:]:
         m = re.search(r'href="(https://blog\.naver\.com/([A-Za-z0-9_-]+)/(\d+))"[^>]*>\s*<span[^>]*headline1[^>]*>([\s\S]*?)</span>', chunk)
@@ -185,12 +191,12 @@ def naver_items(since: dt.date, today: dt.date) -> list[dict]:
             text = f"{it['title']} {it['desc']}"
             if any(x.lower() in text.lower() for x in names) and CALL_WORD.search(text):
                 hits.append({**it, "company": name, "region": region})
-        time.sleep(0.3)
+        time.sleep(GAP)
         return name, hits
 
     by_company: dict[str, list[dict]] = {}
-    with ThreadPoolExecutor(4) as ex:
-        for name, hits in ex.map(one, jobs):
+    for name, hits in map(one, jobs):  # 한 번에 하나씩 (동시에 하면 바로 막힘)
+        if True:
             bucket = by_company.setdefault(name, [])
             for h in hits:
                 if h["url"] not in {b["url"] for b in bucket}:
