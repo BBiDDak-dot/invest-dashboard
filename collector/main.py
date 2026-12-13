@@ -82,6 +82,7 @@ def main() -> None:
         ("반도체 현물가", semi_spot.collect),  # DRAMeXchange 첫 화면(빠른 수집에도: DRAM 칩은 하루 두 번 갱신)
         ("반도체 현물가 백필", semi_spot.backfill),  # 처음 한 번: 인터넷 아카이브 저장본으로 이력 채움
         ("수출 데이터", exports.collect),
+        ("수출 잠정치", exports_prelim.collect),
         ("PBR 밴드", pbr_band.collect),  # 시세 다음에(주가 보충)
         ("산업 클리핑", news_clips.collect),
         ("일정", calendar_events.collect),
