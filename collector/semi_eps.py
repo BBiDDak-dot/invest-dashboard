@@ -3,8 +3,8 @@
 - 오늘 값: 와이즈리포트(네이버 증권 기업정보) Financial Summary 연간 EPS 추정치(cF1001)를
   지수 밸류에이션과 같은 방식(valuation.fwd_12m)으로 12개월 가중(올해 결산·내년 결산을 남은 기간 비율로).
   매 수집 때 그날(KST) 값으로 저장해 일별로 쌓음.
-- 과거 값: 와이즈리포트 '컨센서스 추이'(cF5002)가 결산연도별 EPS 추정치의 월말 평균을 줌.
-  처음 한 번(저장된 이력이 짧을 때) 그 값으로 월말 12M Fwd EPS를 다시 계산해 채움.
+- 과거 값: 와이즈리포트 '컨센서스 추이'(cF5002)가 결산연도별 EPS 추정치의 월말 평균을 최근 약 1년치만 줌.
+  처음 한 번(저장된 이력이 짧을 때) 그 값으로 월말 12M Fwd EPS를 다시 계산해 채움(2025-12~). 그 이전 무료 이력은 못 찾음.
 """
 
 import datetime as dt
@@ -51,14 +51,11 @@ def _consensus(code: str, yymm: str, at: dt.date) -> dict[str, float]:
     return {d.replace("/", "-"): float(v) for d, v in zip(c.get("categories") or [], c.get("avg") or []) if v is not None}
 
 
-def _history(code: str, today: dt.date, years: int = 2) -> dict[str, float]:
-    """지난 years년 월말 12M Fwd EPS. dt를 1년씩 당겨 불러 이어 붙임. 2026-12 확인 기준 2025-01 이전은 비어 있음(약 2년만 공개)."""
-    hist: dict[str, dict[str, float]] = {}  # 결산일 → {월말: EPS}
-    for back in range(years):
-        at = today.replace(year=today.year - back)
-        for y in range(at.year - 1, at.year + 2):  # 그 1년 동안 FY1·FY2가 될 수 있는 결산
-            got = _consensus(code, f"{y}12", at)
-            hist.setdefault(f"{y}-12-31", {}).update(got)
+def _history(code: str, today: dt.date) -> dict[str, float]:
+    """지난 1년 월말 12M Fwd EPS.
+    컨센서스 추이는 dt 값과 무관하게 결산연도마다 최근 약 12개월치만 줌(2026-12 확인: FY2026은 2025-12~, FY2024는 없음).
+    그래서 FY1·FY2가 둘 다 있는 최근 1년만 채워짐."""
+    hist = {f"{y}-12-31": _consensus(code, f"{y}12", today) for y in range(today.year - 1, today.year + 2)}
     months = sorted({m for v in hist.values() for m in v if m < today.isoformat()})
     out = {}
     for m in months:
@@ -91,8 +88,9 @@ def collect() -> None:
 
 
 def probe() -> None:
-    """컨센서스 추이가 얼마나 과거까지 나오는지 출력만 함."""
-    for at in ("2026-12-13", "2026-06-13", "2025-12-13", "2025-06-13", "2025-01-15"):
-        for y in (2024, 2025, 2026, 2027):
-            got = _consensus("005930", f"{y}12", dt.date.fromisoformat(at))
-            print(f"[EPS 점검] dt={at} FY{y} → {len(got)}개 {list(got)[:1]}~{list(got)[-1:]}", flush=True)
+    """결산연도별 컨센서스 추이가 언제부터 있는지 출력만 함."""
+    today = _kst_today()
+    for code, name in STOCKS:
+        for y in range(today.year - 2, today.year + 3):
+            got = _consensus(code, f"{y}12", today)
+            print(f"[EPS 점검] {name} FY{y} → {len(got)}개 {list(got)[:1]}~{list(got)[-1:]}", flush=True)
