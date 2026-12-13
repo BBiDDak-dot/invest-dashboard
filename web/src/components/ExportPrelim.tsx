@@ -1,6 +1,7 @@
 import { num } from "@/lib/format";
 import type { MacroRow } from "@/lib/queries";
 import { Empty } from "./Card";
+import type { ExportItem } from "./ExportCharts";
 import { LineChart } from "./LineChart";
 
 // collector/exports_prelim.py ITEMS 순서
@@ -51,7 +52,38 @@ function nextRelease(ym: string, k: Kind) {
   return `${nm}/11 ${nm}월 1~10일`;
 }
 
-export function ExportPrelim({ rows }: { rows: MacroRow[] }) {
+// 월간 확정치(HS코드) 금액÷중량 단가의 전년 같은 달 대비(%). 잠정치 API엔 중량이 없어 확정치로 그림
+const PRICE_KEYS: [string, string][] = [["DRAM_ALL", "var(--series-1)"], ["NAND", "var(--series-2)"], ["MCP", "var(--series-3)"], ["SSD", "var(--series-4)"]];
+
+function PriceYoy({ items }: { items: ExportItem[] }) {
+  const picked = PRICE_KEYS.flatMap(([k, color]) => {
+    const it = items.find((i) => i.key === k);
+    return it ? [{ it, color }] : [];
+  });
+  if (picked.length === 0) return null;
+  const labels = [...new Set(picked.flatMap(({ it }) => it.labels))].sort().slice(-24);
+  const series = picked.map(({ it, color }) => {
+    const at = new Map(it.labels.map((l, i) => [l, it.price[i]]));
+    return {
+      name: it.name,
+      color,
+      values: labels.map((l) => {
+        const a = at.get(l);
+        const b = at.get(`${Number(l.slice(0, 4)) - 1}${l.slice(4)}`);
+        return a != null && b ? (a / b - 1) * 100 : null;
+      }),
+    };
+  });
+  return (
+    <div className="min-w-0">
+      <div className="mb-1 text-sm text-zinc-500">수출 단가($/kg) 전년 같은 달 대비 (%), 월간 확정치 · 최근 2년</div>
+      <LineChart labels={labels.map((l) => `'${l.slice(2, 4)}.${l.slice(5, 7)}`)} series={series} height={200} decimals={0} />
+      <p className="mt-1 text-xs text-zinc-400">잠정치에는 중량이 없어 단가는 매월 15일경 나오는 HS코드 확정치(금액÷순중량)로 계산함. 최근 달은 {labels.at(-1)}.</p>
+    </div>
+  );
+}
+
+export function ExportPrelim({ rows, priceItems = [] }: { rows: MacroRow[]; priceItems?: ExportItem[] }) {
   const items = build(rows);
   const total = items.find((i) => i.key === "TOTAL");
   if (!total || total.at.size === 0) {
@@ -118,6 +150,7 @@ export function ExportPrelim({ rows }: { rows: MacroRow[] }) {
         <div className="mb-1 text-sm text-zinc-500">발표별 전년 동기 대비 (%), 최근 2년</div>
         <LineChart labels={recent.map(label)} series={series} height={200} decimals={1} />
       </div>
+      <PriceYoy items={priceItems} />
     </div>
   );
 }
