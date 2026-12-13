@@ -26,6 +26,7 @@ import news_clips
 import oil_curve
 import pbr_band
 import prices
+import semi_eps
 import semi_spot
 import valuation
 import sentiment
@@ -38,9 +39,9 @@ SAMPLE_WATCHLIST = [
 ]
 
 
-ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검", "수출 잠정치 점검", "반도체 현물가 백필", "심리 지표"}  # 정기 수집에선 빼고 only로 부를 때만 실행
+ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검", "수출 잠정치 점검", "반도체 현물가 백필", "심리 지표", "반도체 EPS 점검"}  # 정기 수집에선 빼고 only로 부를 때만 실행
 # 자주 도는 가벼운 수집(--group fast, 1시간마다): 장중에 새로 생기는 것만. 나머지는 하루 두 번 전체 수집 때
-FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑", "OpenRouter 토큰", "반도체 현물가"}
+FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑", "OpenRouter 토큰", "반도체 현물가", "반도체 Fwd EPS"}
 # 수급은 장 마감 뒤(16시 KST~) 빠른 수집에도 넣음: 전체 수집 예약이 GitHub에서 빠져도 그날 수급이 들어오게
 FAST_AFTER_CLOSE = {"수급", "종목 수급"}
 
@@ -81,6 +82,8 @@ def main() -> None:
         ("OpenRouter 토큰", ai_cycle.collect_openrouter_if_new),  # 빠른 수집 때만 (전체 수집은 AI 지표에 포함)
         ("반도체 현물가", semi_spot.collect),  # DRAMeXchange 첫 화면(빠른 수집에도: DRAM 칩은 하루 두 번 갱신)
         ("반도체 현물가 백필", semi_spot.backfill),  # 처음 한 번: 인터넷 아카이브 저장본으로 이력 채움
+        ("반도체 Fwd EPS", semi_eps.collect),  # 삼성전자·SK하이닉스 컨센서스(빠른 수집에도: 하루 중 바뀐 값으로 덮어씀)
+        ("반도체 EPS 점검", semi_eps.probe),  # 시험용: 컨센서스 추이 공개 범위 출력
         ("수출 데이터", exports.collect),
         ("수출 잠정치", exports_prelim.collect),
         ("PBR 밴드", pbr_band.collect),  # 시세 다음에(주가 보충)
