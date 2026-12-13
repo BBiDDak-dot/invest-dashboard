@@ -79,24 +79,6 @@ function PriceYoy({ items }: { items: ExportItem[] }) {
       <div className="mb-1 text-sm text-zinc-500">수출 단가($/kg) 전년 같은 달 대비 (%), 월간 확정치 · 최근 2년</div>
       <LineChart labels={labels.map((l) => `'${l.slice(2, 4)}.${l.slice(5, 7)}`)} series={series} height={200} decimals={0} />
       <p className="mt-1 text-xs text-zinc-400">잠정치에는 중량이 없어 단가는 매월 15일경 나오는 HS코드 확정치(금액÷순중량)로 계산함. 최근 달은 {labels.at(-1)}.</p>
-      <div className="mb-1 mt-4 text-sm text-zinc-500">수출 단가 ($/kg), 월간 확정치 · 최근 2년</div>
-      {/* 품목마다 단가 수준이 크게 달라(수만~수백 $/kg) 한 축에 겹치지 않고 따로 그림 */}
-      <div className="grid gap-4 md:grid-cols-2">
-        {picked.map(({ it, color }) => {
-          const at = new Map(it.labels.map((l, i) => [l, it.price[i]]));
-          const vals = labels.map((l) => at.get(l) ?? null);
-          const lastV = vals.filter((v): v is number => v != null).at(-1);
-          const d = lastV == null ? 0 : lastV >= 100 ? 0 : lastV >= 10 ? 1 : 2;
-          return (
-            <div key={it.key} className="min-w-0">
-              <div className="text-xs text-zinc-500">
-                {it.name} <span className="tabular-nums text-zinc-900 dark:text-zinc-100">{lastV == null ? "-" : num(lastV, d)}</span> $/kg
-              </div>
-              <LineChart labels={labels.map((l) => `'${l.slice(2, 4)}.${l.slice(5, 7)}`)} series={[{ name: `${it.name}($/kg)`, color, values: vals }]} height={160} decimals={d} />
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }
