@@ -92,9 +92,7 @@ def collect() -> None:
 
 def probe() -> None:
     """컨센서스 추이가 얼마나 과거까지 나오는지 출력만 함."""
-    today = _kst_today()
-    for back in (0, 1, 2):
-        at = today.replace(year=today.year - back)
-        got = _consensus("005930", f"{at.year}12", at)
-        print(f"[EPS 점검] dt={at} yymm={at.year}12 → {len(got)}개 {list(got.items())[:3]} ... {list(got.items())[-2:]}", flush=True)
-    print(f"[EPS 점검] 삼성 월말 12M Fwd 이력: {_history('005930', today)}", flush=True)
+    for at in ("2026-12-13", "2026-06-13", "2025-12-13", "2025-06-13", "2025-01-15"):
+        for y in (2024, 2025, 2026, 2027):
+            got = _consensus("005930", f"{y}12", dt.date.fromisoformat(at))
+            print(f"[EPS 점검] dt={at} FY{y} → {len(got)}개 {list(got)[:1]}~{list(got)[-1:]}", flush=True)
