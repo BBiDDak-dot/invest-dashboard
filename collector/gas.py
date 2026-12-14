@@ -63,10 +63,7 @@ def _rows(path: str) -> list[list[str]]:
 def _monthly(path: str) -> dict[str, float]:
     """dnav 월간 표: [연도, 1월, …, 12월]"""
     out = {}
-    rows = _rows(path)
-    if "LeafHandler" in path:
-        print("DEBUG", [r for r in rows if r and r[0][:4] in ("2025", "2026")])
-    for cells in rows:
+    for cells in _rows(path):
         if len(cells) >= 2 and re.fullmatch(r"\d{4}", cells[0]):
             for m, c in enumerate(cells[1:13], 1):
                 v = _num(c)
@@ -86,6 +83,24 @@ def _weekly(path: str) -> dict[str, float]:
             md, val = re.fullmatch(r"(\d{2})/(\d{2})", d.strip()), _num(v)
             if md and val is not None:
                 out[f"{m[1]}-{md[1]}-{md[2]}"] = val
+    return out
+
+
+def _rig_recent() -> dict[str, dict[str, float]]:
+    """리그 수 이력 페이지는 갱신이 몇 달 늦어(2026-12 기준 2월까지) 요약 표(최근 6개월)로 채움: 머리글 [May-26, …], 행 [Crude Oil, 값…]"""
+    soup = BeautifulSoup(_get(f"{DNAV}/pet/pet_crd_drill_s1_m.htm").text, "html.parser")
+    months: list[str] = []
+    out: dict[str, dict[str, float]] = {}
+    for tr in soup.find_all("tr"):
+        cells = [c.get_text(" ", strip=True) for c in tr.find_all(["th", "td"])]
+        hs = [re.fullmatch(r"(\w{3})-(\d{2})", c) for c in cells]
+        if sum(bool(h) for h in hs) >= 3:
+            months = [f"20{h[2]}-{MONTHS[h[1]]:02d}-01" for h in hs if h and h[1] in MONTHS]
+            continue
+        sid = {"Crude Oil": "RIG:OIL", "Natural Gas": "RIG:GAS"}.get(cells[0] if cells else "")
+        if sid and months:
+            vals = [_num(c) for c in cells[1:]]
+            out[sid] = {d: v for d, v in zip(months, vals) if v is not None}
     return out
 
 
@@ -141,6 +156,11 @@ def collect() -> None:
     failed = []
     sid, path, unit, name = STORAGE
     jobs = [(name, lambda: _save(sid, "EIA", unit, name, _weekly(path), 0))]
+    try:
+        rigs = _rig_recent()
+    except Exception as e:
+        print(f"[천연가스·셰일] 리그 수 요약 표 실패(이력 페이지만 저장): {e}")
+        rigs = {}
     for sid_, path_, conv, unit_, name_ in MONTHLY:
         def job(sid_=sid_, path_=path_, conv=conv, unit_=unit_, name_=name_):
             pts = _monthly(path_)
@@ -148,6 +168,7 @@ def collect() -> None:
                 pts = {d: v / 1000 for d, v in pts.items()}
             elif conv == "bcfd":
                 pts = {d: v / 1000 / calendar.monthrange(int(d[:4]), int(d[5:7]))[1] for d, v in pts.items()}
+            pts.update(rigs.get(sid_, {}))
             _save(sid_, "EIA", unit_, name_, pts, 1 if conv else 0)
         jobs.append((name_, job))
     jobs.append(("셰일오일 생산량", _shale))
