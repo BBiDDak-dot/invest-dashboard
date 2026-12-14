@@ -43,8 +43,8 @@ function NoteItem({ c }: { c: CallNote }) {
     <li className="py-3">
       <div className="mb-1 flex flex-wrap items-center gap-1">
         <span className={`${badge} bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900`}>{c.kind}</span>
-        {c.lang === "en" && <span className={`${badge} border border-zinc-200 text-zinc-500 dark:border-zinc-700`}>영문</span>}
-        {c.score === 3 && <span className={`${badge} text-amber-600`}>기술 정보 풍부</span>}
+        <span className={`${badge} border border-zinc-200 text-zinc-500 dark:border-zinc-700`}>{c.source === "네이버 블로그" ? "블로그" : c.source === "뉴스" ? "기사" : "전사·영문"}</span>
+        {c.score === 3 && <span className={`${badge} text-amber-600`}>발언 많음</span>}
       </div>
       <a href={c.url} target="_blank" rel="noreferrer" className="font-medium leading-snug hover:underline">
         {c.title_ko || c.title}
@@ -92,7 +92,7 @@ export default async function CallsPage({ searchParams }: PageProps<"/calls">) {
   const keywords = topKeywords(inSeason, 24);
   const shown = kw ? inSeason.filter((c) => (c.tech ?? []).some((t) => kwKey(t) === kwKey(kw))) : inSeason;
 
-  // 회사별로 묶고 글 많은 회사부터. 회사 안에서는 기술 정보 많은 글(3점) 먼저
+  // 회사별로 묶고 글 많은 회사부터. 회사 안에서는 회사 발언 많은 글(3점) 먼저
   const byCompany = new Map<string, CallNote[]>();
   for (const c of shown) byCompany.set(c.company ?? "기타", [...(byCompany.get(c.company ?? "기타") ?? []), c]);
   const companies = [...byCompany.entries()]
@@ -105,7 +105,7 @@ export default async function CallsPage({ searchParams }: PageProps<"/calls">) {
       <div>
         <h1 className="text-lg font-semibold">컨콜 후기</h1>
         <p className="text-sm text-zinc-500">
-          반도체·소부장 기업의 실적 컨퍼런스콜·주총·IR 후기(네이버 블로그, 반도체 뉴스레터)와 해외 기업 컨콜 전사(Motley Fool)를 Gemini가 기술 포인트 중심으로 정리함.
+          반도체·소부장 기업이 실적 컨퍼런스콜·주총·IR에서 직접 한 말만 모음. 해외는 컨콜 전사(Motley Fool), 국내는 발언을 옮긴 기사와 참석·Q&A 후기 블로그. 봇·짜깁기·필자 해석 위주 글은 Gemini가 거름.
         </p>
       </div>
 

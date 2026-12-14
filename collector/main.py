@@ -90,7 +90,7 @@ def main() -> None:
         ("PBR 밴드", pbr_band.collect),  # 시세 다음에(주가 보충)
         ("산업 클리핑", news_clips.collect),
         ("일정", calendar_events.collect),
-        ("컨콜 후기", call_notes.collect),  # 반도체·소부장 컨콜·주총 후기(전체 수집 때만)
+        ("컨콜 후기", lambda: call_notes.collect(force=bool(only))),  # 반도체·소부장 컨콜·주총 후기(전체 수집 때만)
         ("PDF 정리", cleanup.collect),
         ("지표 점검", macro_check.collect),  # 시험용: only="지표 점검"으로 실행
         ("공포탐욕 비교", sentiment.compare),
