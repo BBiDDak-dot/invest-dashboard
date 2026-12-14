@@ -99,8 +99,9 @@ def _rig_recent() -> dict[str, dict[str, float]]:
             continue
         sid = {"Crude Oil": "RIG:OIL", "Natural Gas": "RIG:GAS"}.get(cells[0] if cells else "")
         if sid and months:
-            vals = [_num(c) for c in cells[1:]]
-            out[sid] = {d: v for d, v in zip(months, vals) if v is not None}
+            vals = [v for v in map(_num, cells[1:]) if v is not None]  # 빈 칸·"1973-2026"(이력 링크) 제외
+            out[sid] = dict(zip(months, vals))
+    print(f"[천연가스·셰일] 리그 수 요약 표: {out}")
     return out
 
 
