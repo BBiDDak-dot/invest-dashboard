@@ -1,11 +1,12 @@
 import { Card } from "@/components/Card";
+import { GasCharts } from "@/components/GasCharts";
 import { MacroGrid } from "@/components/MacroGrid";
 import { OilCurve } from "@/components/OilCurve";
 import { SetupNotice } from "@/components/SetupNotice";
-import { getMacro, isCurve, isHormuz, isOil, isShip } from "@/lib/queries";
+import { getGas, getMacro, isCurve, isHormuz, isOil, isShip } from "@/lib/queries";
 
 export default async function EnergyPage() {
-  const rows = await getMacro();
+  const [rows, gas] = await Promise.all([getMacro(), getGas()]);
   return (
     <>
       <SetupNotice />
@@ -13,6 +14,13 @@ export default async function EnergyPage() {
         <MacroGrid rows={rows.filter((r) => isOil(r.series_id))} />
         <p className="mt-3 text-xs text-zinc-400">
           WTI·브렌트·휘발유(RBOB)·경유(ULSD)는 선물 근월물 일별 종가, 항공유는 EIA 미 걸프만 현물가(1주 정도 늦게 올라옴). 1배럴 = 42갤런.
+        </p>
+      </Card>
+      <Card title="미국 천연가스·리그 수·셰일오일 (EIA, 2015~)">
+        <GasCharts rows={gas} />
+        <p className="mt-3 text-xs text-zinc-400">
+          모두 미 에너지정보청(EIA) 공개 통계. 수평·수직·방향별 리그 수(Baker Hughes 주간)는 Baker Hughes 사이트가 수집 서버 접속을 막아 넣지 못함.
+          일본 원유 도입가격은 무료로 받을 수 있는 정기 데이터가 없어 뺌.
         </p>
       </Card>
       <Card title="해운 운임 지수 (최근 3년)">
