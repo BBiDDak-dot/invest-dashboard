@@ -190,7 +190,7 @@ export const isEconomic = (id: string) => !isAi(id) && !isExport(id) && !isSenti
 export const isFearGreed = (id: string) => /^(CNN|FG):/.test(id);
 
 export async function getMacro(days = 365 * 3): Promise<MacroRow[]> {
-  const series = await select<MacroSeries>("macro_series", "select=*&series_id=not.like.AI:*&series_id=not.like.EXP:*&series_id=not.like.EXPP:*");
+  const series = await select<MacroSeries>("macro_series", "select=*&series_id=not.like.AI:*&series_id=not.like.EXP:*&series_id=not.like.EXPP:*&" + GAS_FILTER);
   const rank = (id: string) => (MACRO_ORDER.indexOf(id) + 1 || 99);
   series.sort((a, b) => rank(a.series_id) - rank(b.series_id));
   return Promise.all(
@@ -232,6 +232,20 @@ export async function getAi(): Promise<MacroRow[]> {
       ),
     })),
   );
+}
+
+// 에너지 탭 천연가스·리그·셰일(EIA): 2015년부터 전체 이력(재고 5년 평균·셰일 장기 추세용)을 따로 받음
+const GAS_PREFIXES = ["NG:", "RIG:", "SHALE:", "FCST:SHALE:"];
+const GAS_FILTER = GAS_PREFIXES.map((p) => `series_id=not.like.${p}*`).join("&");
+export async function getGas(): Promise<MacroRow[]> {
+  const or = `or=(${GAS_PREFIXES.map((p) => `series_id.like.${p}*`).join(",")})`;
+  const [series, obs] = await Promise.all([
+    select<MacroSeries>("macro_series", `select=*&${or}`),
+    selectAll<MacroObservation>("macro_observations", `select=series_id,date,value&${or}&order=series_id,date`),
+  ]);
+  const by = new Map<string, MacroObservation[]>();
+  for (const o of obs) by.set(o.series_id, [...(by.get(o.series_id) ?? []), o]);
+  return attachExpected(series.map((s) => ({ ...s, history: by.get(s.series_id) ?? [] })));
 }
 
 // 품목별 월간 수출: 전체 이력(2019~)을 한 번에 받음
