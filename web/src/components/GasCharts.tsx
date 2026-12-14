@@ -1,5 +1,6 @@
 import { num } from "@/lib/format";
-import type { MacroObservation, MacroRow } from "@/lib/queries";
+import type { MacroObservation } from "@/lib/db";
+import type { MacroRow } from "@/lib/queries";
 import { Empty } from "./Card";
 import { LineChart, type ChartSeries } from "./LineChart";
 

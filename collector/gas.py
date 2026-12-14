@@ -30,8 +30,8 @@ MONTHLY = [
     ("NG:CONSUMPTION", "ng/hist/n9140us2m.htm", "bcf", "Bcf", "미국 천연가스 수요 - 전체 (월간)"),
     ("NG:POWER", "ng/hist/n3045us2m.htm", "bcf", "Bcf", "미국 천연가스 수요 - 발전용 (월간)"),
     ("NG:PRODUCTION", "ng/hist/n9070us2m.htm", "bcfd", "Bcf/일", "미국 천연가스 생산량 (건조가스, 월평균)"),
-    ("RIG:OIL", "pet/hist/e_ertrro_xr0_nus_cm.htm", None, "개", "미국 원유 리그 수 (월평균)"),
-    ("RIG:GAS", "pet/hist/e_ertrrg_xr0_nus_cm.htm", None, "개", "미국 가스 리그 수 (월평균)"),
+    ("RIG:OIL", "pet/hist/LeafHandler.ashx?n=PET&s=E_ERTRRO_XR0_NUS_C&f=M", None, "개", "미국 원유 리그 수 (월평균)"),
+    ("RIG:GAS", "pet/hist/LeafHandler.ashx?n=PET&s=E_ERTRRG_XR0_NUS_C&f=M", None, "개", "미국 가스 리그 수 (월평균)"),
 ]
 STORAGE = ("NG:STORAGE", "ng/hist/nw2_epg0_swo_r48_bcfw.htm", "Bcf", "미국 천연가스 재고 (하위 48개 주, 주간)")
 # (series_id, DPR 시트, STEO 4a표 코드, 이름)
@@ -63,7 +63,10 @@ def _rows(path: str) -> list[list[str]]:
 def _monthly(path: str) -> dict[str, float]:
     """dnav 월간 표: [연도, 1월, …, 12월]"""
     out = {}
-    for cells in _rows(path):
+    rows = _rows(path)
+    if "LeafHandler" in path:
+        print("DEBUG", [r for r in rows if r and r[0][:4] in ("2025", "2026")])
+    for cells in rows:
         if len(cells) >= 2 and re.fullmatch(r"\d{4}", cells[0]):
             for m, c in enumerate(cells[1:13], 1):
                 v = _num(c)
