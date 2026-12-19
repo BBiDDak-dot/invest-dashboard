@@ -6,6 +6,7 @@ import os
 import sys
 
 import ai_cycle
+import bond_yields
 import calendar_events
 import call_notes
 import cleanup
@@ -91,7 +92,8 @@ def main() -> None:
         ("반도체 계약가", semi_contract.collect),  # DRAMeXchange 고정거래가(무료 공개는 한 달 늦음, 전체 수집 때만)
         ("반도체 계약가 백필", semi_contract.backfill),  # 처음 한 번: 아카이브 저장본으로 이력 채움
         ("반도체 계약가 점검", semi_contract.probe),  # 시험용: JSON 응답·아카이브 저장본 수 출력
-        ("부도 위험", credit_risk.collect),  # 하이퍼스케일러·네오클라우드 Merton 부도거리(주가·SEC 차입금)
+        ("부도 위험", credit_risk.collect),
+        ("회사채 수익률", bond_yields.collect),  # 코어위브·오라클 회사채(프랑크푸르트 시세) 수익률·국채 대비 스프레드  # 하이퍼스케일러·네오클라우드 Merton 부도거리(주가·SEC 차입금)
         ("반도체 Fwd EPS", semi_eps.collect),  # 삼성전자·SK하이닉스 컨센서스(빠른 수집에도: 하루 중 바뀐 값으로 덮어씀)
         ("반도체 EPS 점검", semi_eps.probe),  # 시험용: 컨센서스 추이 공개 범위 출력
         ("수출 데이터", exports.collect),

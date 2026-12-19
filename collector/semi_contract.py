@@ -120,9 +120,9 @@ def backfill() -> None:
     _ensure_series()
     _save_seed()
     acc: dict[str, dict[str, float]] = {k: {} for k, *_ in ITEMS}
-    for s in SOURCES:
+    for s in SOURCES + [""]:  # 예전(2015~)엔 Source 없이 한 주소
         try:
-            caps = _cdx(f"dramexchange.com/Home/HomePrice?Source={s}*")
+            caps = _cdx(f"dramexchange.com/Home/HomePrice?Source={s}*" if s else "dramexchange.com/Home/HomePrice")
         except Exception as e:
             print(f"[반도체 계약가 백필] {s} 목록 실패: {e}", flush=True)
             continue
@@ -144,6 +144,8 @@ def backfill() -> None:
             if data is None:
                 print(f"  {ts} 실패: {err}", flush=True)
                 continue
+            if isinstance(data, dict):  # 예전 형식이면 안의 목록들을 펼침
+                data = [x for v in data.values() if isinstance(v, list) for x in v]
             for key, (d, v) in parse(data if isinstance(data, list) else []).items():
                 acc[key].setdefault(d, v)
             time.sleep(1.5)

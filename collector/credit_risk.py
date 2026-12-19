@@ -99,7 +99,8 @@ def _debt_points(gaap: dict) -> list[tuple[str, float]]:
 
 
 def _shares(facts: dict) -> list[tuple[str, str, float]]:
-    """[(공시일, 기준일, 보통주 합계)] — 종류주(클래스 A·B·C)는 같은 공시 안에서 더함"""
+    """[(공시일, 기준일, 보통주 수)]. 표지의 발행주식 수(dei) → 없으면 재무제표 발행주식 수 → 가중평균 주식 수(기본).
+    종류주가 여러 개인 회사(메타·알파벳 등)는 dei 값이 클래스별(차원)이라 companyfacts에 안 실려 뒤 태그로 감."""
     by_accn: dict[str, list] = defaultdict(list)
     for f in facts.get("dei", {}).get("EntityCommonStockSharesOutstanding", {}).get("units", {}).get("shares", []):
         by_accn[f["accn"]].append(f)
@@ -108,7 +109,22 @@ def _shares(facts: dict) -> list[tuple[str, str, float]]:
         end = max(f["end"] for f in fs)
         same = [f for f in fs if f["end"] == end]
         out.append((min(f["filed"] for f in same), end, sum(float(f["val"]) for f in same)))
-    return sorted(out)
+    if out:
+        return sorted(out)
+    gaap = facts.get("us-gaap", {})
+    for tag in ("CommonStockSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"):
+        best: dict[str, tuple[str, float]] = {}
+        for f in gaap.get(tag, {}).get("units", {}).get("shares", []):
+            if f.get("form", "") not in ("10-Q", "10-K", "10-Q/A", "10-K/A", "20-F", "6-K"):
+                continue
+            if f.get("start") and not 60 <= (dt.date.fromisoformat(f["end"]) - dt.date.fromisoformat(f["start"])).days <= 100:
+                continue  # 가중평균은 분기 값만
+            e = f["end"]
+            if e not in best or f["filed"] < best[e][0]:
+                best[e] = (f["filed"], float(f["val"]))
+        if best:
+            return sorted((fl, e, v) for e, (fl, v) in best.items())
+    return []
 
 
 def _yahoo(ticker: str) -> tuple[list[tuple[str, float]], dict[str, float]]:
