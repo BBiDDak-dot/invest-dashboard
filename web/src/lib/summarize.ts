@@ -194,7 +194,6 @@ export async function summarizeVideo(url: string) {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   const deadline = Date.now() + VIDEO_DEADLINE_MS;
   let lastError: unknown;
-  let retried = false;
   for (let mi = 0; mi < VIDEO_MODELS.length; mi++) {
     const model = VIDEO_MODELS[mi];
     const left = deadline - Date.now();
@@ -210,13 +209,7 @@ export async function summarizeVideo(url: string) {
       return text;
     } catch (e) {
       lastError = e;
-      // Hydrogen은 출시 직후라 "high demand" 503이 잦음. 시간이 남으면 잠깐 쉬고 한 번 더 시도
-      if (e instanceof ApiError && e.status === 503 && mi === 0 && !retried && deadline - Date.now() > 150_000) {
-        retried = true;
-        await sleep(5000);
-        mi--; // 같은 모델로 다시
-        continue;
-      }
+      // Hydrogen 503(혼잡)은 응답까지 30~40초 걸려서 다시 시도하지 않고 바로 다음 모델로
       if (e instanceof ApiError && [404, 429, 500, 503].includes(e.status)) continue;
       if (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError")) {
         if (mi < VIDEO_WAIT_MS.length) continue; // 오래 걸리면 다음 모델로
