@@ -130,6 +130,148 @@ export function CapexCards({ rows }: { rows: MacroRow[] }) {
   );
 }
 
+// 분기 순번(연×4+분기). 날짜는 분기 마지막 달 1일
+const qIdx = (d: string) => Number(d.slice(0, 4)) * 4 + Math.ceil(Number(d.slice(5, 7)) / 3) - 1;
+
+type Flow = { date: string; ocf: number; capex: number; fcf: number; ttmOcf: number | null; ttmCapex: number | null; ttmFcf: number | null };
+
+// 같은 분기에 CAPEX·OCF가 모두 있는 분기만, 최근 4분기가 이어질 때만 TTM
+function flows(capex?: MacroRow, ocf?: MacroRow): Flow[] {
+  if (!capex || !ocf) return [];
+  const c = new Map(capex.history.map((h) => [h.date, h.value]));
+  const rows = ocf.history.filter((h) => c.has(h.date)).map((h) => ({ date: h.date, ocf: h.value, capex: c.get(h.date)! }));
+  return rows.map((r, i) => {
+    const w = rows.slice(Math.max(0, i - 3), i + 1);
+    const ok = w.length === 4 && qIdx(w[3].date) - qIdx(w[0].date) === 3;
+    const ttmOcf = ok ? w.reduce((a, x) => a + x.ocf, 0) : null;
+    const ttmCapex = ok ? w.reduce((a, x) => a + x.capex, 0) : null;
+    return { ...r, fcf: r.ocf - r.capex, ttmOcf, ttmCapex, ttmFcf: ttmOcf != null && ttmCapex != null ? ttmOcf - ttmCapex : null };
+  });
+}
+
+const ratio = (f?: Flow) => (f?.ttmOcf && f.ttmCapex != null ? (f.ttmCapex / f.ttmOcf) * 100 : null);
+
+function alignFlows(list: Flow[][], pick: (f: Flow) => number | null) {
+  const labels = [...new Set(list.flatMap((l) => l.map((f) => f.date)))].sort();
+  return {
+    labels,
+    values: list.map((l) => {
+      const m = new Map(l.map((f) => [f.date, pick(f)]));
+      return labels.map((d) => m.get(d) ?? null);
+    }),
+  };
+}
+
+export function CashFlowCards({ rows }: { rows: MacroRow[] }) {
+  const total = flows(find(rows, "AI:CAPEX:TOTAL"), find(rows, "AI:OCF:TOTAL"));
+  if (!total.length) return <Empty>수집된 영업현금흐름(OCF) 데이터 없음. 다음 전체 수집 때 채워짐.</Empty>;
+  // CAPEX 카드와 같은 순서·색(최근 분기 CAPEX 큰 순)
+  const cos = rows
+    .filter((r) => r.series_id.startsWith("AI:CAPEX:") && r.series_id !== "AI:CAPEX:TOTAL")
+    .sort((a, b) => (b.history.at(-1)?.value ?? 0) - (a.history.at(-1)?.value ?? 0))
+    .map((r, i) => {
+      const t = r.series_id.slice("AI:CAPEX:".length);
+      return { ticker: t, name: r.name.replace(" CAPEX", ""), color: COLORS[i % COLORS.length], flows: flows(r, find(rows, `AI:OCF:${t}`)) };
+    })
+    .filter((c) => c.flows.length);
+  const last = total.at(-1)!;
+  const lastRatio = ratio(last);
+  const yearAgo = total.find((f) => qIdx(f.date) === qIdx(last.date) - 4);
+  const fcfYoy = yearAgo?.ttmFcf && last.ttmFcf != null ? (last.ttmFcf / yearAgo.ttmFcf - 1) * 100 : null;
+  const ratioChart = alignFlows([...cos.map((c) => c.flows), total], ratio);
+  const fcfChart = alignFlows(cos.map((c) => c.flows), (f) => f.ttmFcf);
+  const tableRows = [...cos.map((c) => ({ name: c.name, color: c.color, f: c.flows.at(-1)! })), { name: "5사 합계", color: "", f: last }];
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Box title="5사 합계 영업현금흐름 vs CAPEX (분기, 십억$)" date={quarterLabel(last.date)}>
+        <div className="mb-2 text-sm tabular-nums">
+          <span className="text-zinc-500">OCF</span> <b>{num(last.ocf, 1)}</b>
+          <span className="ml-3 text-zinc-500">CAPEX</span> <b>{num(last.capex, 1)}</b>
+          <span className="ml-3 text-zinc-500">FCF</span> <b className={last.fcf >= 0 ? "" : "text-[var(--series-2)]"}>{num(last.fcf, 1)}</b>
+        </div>
+        <LineChart
+          labels={total.map((f) => quarterLabel(f.date))}
+          series={[
+            { name: "영업현금흐름(OCF)", color: "var(--series-1)", values: total.map((f) => f.ocf) },
+            { name: "CAPEX", color: "var(--series-2)", values: total.map((f) => f.capex) },
+          ]}
+          height={200}
+          decimals={1}
+        />
+        <div className="mt-2 text-xs text-zinc-500">FCF(OCF − CAPEX)</div>
+        <BarChart labels={total.map((f) => quarterLabel(f.date))} values={total.map((f) => f.fcf)} name="FCF" height={120} decimals={1} />
+      </Box>
+      <Box title="CAPEX ÷ 영업현금흐름 (최근 4분기 합, %)" date={quarterLabel(last.date)}>
+        <div className="mb-2 text-xl font-semibold tabular-nums">
+          {num(lastRatio, 0)}% <span className="text-xs font-normal text-zinc-500">5사 합계</span>
+          {(() => {
+            const prev = ratio(yearAgo);
+            return lastRatio != null && prev != null ? (
+              <span className="ml-2 text-xs font-normal text-zinc-500">1년 전 {num(prev, 0)}%</span>
+            ) : null;
+          })()}
+        </div>
+        <LineChart
+          labels={ratioChart.labels.map(quarterLabel)}
+          series={[
+            ...cos.map((c, i) => ({ name: c.name, color: c.color, values: ratioChart.values[i] })),
+            { name: "5사 합계", color: "#52525b", values: ratioChart.values[cos.length], dashed: true },
+          ]}
+          height={240}
+          decimals={0}
+        />
+        <div className="mt-1 text-xs text-zinc-500">100%를 넘으면 영업으로 번 현금보다 설비에 더 씀(FCF 적자).</div>
+      </Box>
+      <Box title="회사별 FCF (최근 4분기 합, 십억$)" date={quarterLabel(last.date)}>
+        <div className="mb-2 text-sm tabular-nums">
+          5사 합계 <b>{num(last.ttmFcf, 1)}</b>
+          <Pct v={fcfYoy} label="1년 전 대비" />
+        </div>
+        <LineChart labels={fcfChart.labels.map(quarterLabel)} series={cos.map((c, i) => ({ name: c.name, color: c.color, values: fcfChart.values[i] }))} height={240} decimals={1} />
+      </Box>
+      <Box title="회사별 최근 분기 (십억$)" date={quarterLabel(last.date)}>
+        <div className="overflow-x-auto">
+          <table className="mt-2 w-full text-right text-xs tabular-nums">
+            <thead className="text-zinc-500">
+              <tr className="border-b border-zinc-200 dark:border-zinc-800">
+                <th className="py-1 text-left font-normal">회사</th>
+                <th className="font-normal">분기</th>
+                <th className="font-normal">OCF</th>
+                <th className="font-normal">CAPEX</th>
+                <th className="font-normal">FCF</th>
+                <th className="font-normal">4분기 FCF</th>
+                <th className="font-normal">CAPEX÷OCF</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map(({ name, color, f }) => {
+                const r = ratio(f);
+                return (
+                  <tr key={name} className={`border-b border-zinc-100 dark:border-zinc-900 ${color ? "" : "font-semibold"}`}>
+                    <td className="py-1.5 text-left whitespace-nowrap">
+                      {color && <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: color }} />}
+                      {name}
+                    </td>
+                    <td className="text-zinc-500">{quarterLabel(f.date)}</td>
+                    <td>{num(f.ocf, 1)}</td>
+                    <td>{num(f.capex, 1)}</td>
+                    <td className={f.fcf < 0 ? "text-[var(--series-2)]" : ""}>{num(f.fcf, 1)}</td>
+                    <td className={(f.ttmFcf ?? 0) < 0 ? "text-[var(--series-2)]" : ""}>{num(f.ttmFcf, 1)}</td>
+                    <td className={r != null && r > 100 ? "text-[var(--series-2)]" : ""}>{r == null ? "-" : `${num(r, 0)}%`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-2 text-xs leading-relaxed text-zinc-500">
+          분기 FCF는 세금·운전자본 때문에 출렁여서 4분기 합으로도 봄. 회사마다 결산 시점이 달라 최근 분기가 다를 수 있음(합계는 5사 모두 낸 분기까지).
+        </div>
+      </Box>
+    </div>
+  );
+}
+
 export function TsmcCard({ rows }: { rows: MacroRow[] }) {
   const rev = find(rows, "AI:TSMC_REV");
   const yoy = find(rows, "AI:TSMC_YOY");

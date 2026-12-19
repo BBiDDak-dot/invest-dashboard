@@ -7,6 +7,8 @@
   매번 2025-01-01부터 통째로 다시 계산함(요청 2~3번).
 - 하이퍼스케일러 설비투자(CAPEX): SEC companyfacts의 유형자산 취득(현금흐름표). 분기 보고서는 연초부터 누적이라 빼서 분기값을 만듦.
     AI:CAPEX:{티커}  분기 CAPEX(십억$), AI:CAPEX:TOTAL 5사 합계(같은 달력 분기로 묶음)
+  같은 파일에서 영업활동현금흐름(OCF)도 같이 저장. FCF(OCF−CAPEX)는 화면에서 계산.
+    AI:OCF:{티커}    분기 OCF(십억$), AI:OCF:TOTAL 5사 합계
 - TSMC 월매출: 대만 공시시스템(MOPS) 월별 상장사 매출 표에서 2330 행. 단위 십억 대만달러.
     AI:TSMC_REV  월매출, AI:TSMC_YOY 전년 같은 달 대비 %
 - Ramp AI Index(Ramp Economics Lab, 미국 기업 API 결제 데이터): ramp.com/data/ai-index 페이지가 부르는 JSON
@@ -44,6 +46,7 @@ CAPEX_COS = [  # (티커, CIK, 이름)
     ("ORCL", 1341439, "오라클"),
 ]
 CAPEX_TAGS = ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"]
+OCF_TAGS = ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"]
 CAPEX_FROM = dt.date(2020, 1, 1)
 
 MOPS_URL = "https://mopsov.twse.com.tw/nas/t21/sii/t21sc03_{roc}_{m}_0.html"
@@ -170,32 +173,38 @@ def _cal_quarter(d: dt.date) -> str:
     return dt.date(d.year, m, 1).isoformat()
 
 
+def _flow(gaap: dict, tags: list[str]) -> dict[str, float]:
+    """현금흐름 항목 → {달력 분기: 십억$}. 앞 태그 우선, 빈 분기만 뒤 태그로 채움"""
+    q: dict[dt.date, float] = {}
+    for tag in tags:
+        for end, v in _quarters(gaap.get(tag, {}).get("units", {}).get("USD", [])).items():
+            q.setdefault(end, v)
+    return {_cal_quarter(e): v / 1e9 for e, v in q.items() if e >= CAPEX_FROM}
+
+
 def collect_capex() -> None:
-    total: dict[str, float] = defaultdict(float)
-    count: dict[str, int] = defaultdict(int)
+    """빅테크 5사 CAPEX·OCF(분기). 회사별 + 5사 모두 값이 있는 분기만 합계"""
+    items = [("CAPEX", CAPEX_TAGS, "CAPEX"), ("OCF", OCF_TAGS, "영업현금흐름")]
+    total: dict[str, dict[str, float]] = {k: defaultdict(float) for k, _, _ in items}
+    count: dict[str, dict[str, int]] = {k: defaultdict(int) for k, _, _ in items}
     for ticker, cik, name in CAPEX_COS:
         print(f"[CAPEX] {ticker} 받는 중", flush=True)
         r = requests.get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", headers=SEC_HEADERS, timeout=(10, 60))
         r.raise_for_status()
         gaap = r.json()["facts"].get("us-gaap", {})
-        q: dict[dt.date, float] = {}
-        for tag in CAPEX_TAGS:  # 앞 태그를 우선, 빈 분기만 뒤 태그로 채움
-            for end, v in _quarters(gaap.get(tag, {}).get("units", {}).get("USD", [])).items():
-                q.setdefault(end, v)
-        q = {e: v for e, v in q.items() if e >= CAPEX_FROM}
-        if not q:
-            print(f"[CAPEX] {ticker} 값 없음")
-            continue
-        pts = {}
-        for e, v in q.items():
-            cq = _cal_quarter(e)
-            pts[cq] = v / 1e9
-            total[cq] += v / 1e9
-            count[cq] += 1
-        _save(f"AI:CAPEX:{ticker}", "SEC", f"{name} CAPEX", "십억$", pts)
-        print(f"[CAPEX] {ticker}: {len(pts)}분기, 최근 {max(pts)} {pts[max(pts)]:.1f}")
+        for key, tags, label in items:
+            pts = _flow(gaap, tags)
+            if not pts:
+                print(f"[{key}] {ticker} 값 없음")
+                continue
+            for cq, v in pts.items():
+                total[key][cq] += v
+                count[key][cq] += 1
+            _save(f"AI:{key}:{ticker}", "SEC", f"{name} {label}", "십억$", pts)
+            print(f"[{key}] {ticker}: {len(pts)}분기, 최근 {max(pts)} {pts[max(pts)]:.1f}")
     n = len(CAPEX_COS)
-    _save("AI:CAPEX:TOTAL", "SEC", "빅테크 5사 CAPEX 합계", "십억$", {k: v for k, v in total.items() if count[k] == n})
+    for key, _, label in items:
+        _save(f"AI:{key}:TOTAL", "SEC", f"빅테크 5사 {label} 합계", "십억$", {k: v for k, v in total[key].items() if count[key][k] == n})
 
 
 # ---------- TSMC 월매출 ----------

@@ -1,4 +1,4 @@
-import { CapexCards, FwdEpsCards, OpenRouterCards, RampCards, SemiSpotCards, TsmcCard } from "@/components/AiCycle";
+import { CapexCards, CashFlowCards, FwdEpsCards, OpenRouterCards, RampCards, SemiSpotCards, TsmcCard } from "@/components/AiCycle";
 import { ArrSection } from "@/components/ArrSection";
 import { Card } from "@/components/Card";
 import { SetupNotice } from "@/components/SetupNotice";
@@ -37,6 +37,13 @@ export default async function AiPage() {
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">
           마이크로소프트·알파벳·아마존·메타·오라클의 현금흐름표 &quot;유형자산 취득&quot;(SEC XBRL). 금융리스로 들여온 서버·데이터센터는 빠져 있어 회사 발표 CAPEX보다 작을 수 있음.
           회계연도가 달라(마소 6월, 오라클 5월 결산) 분기말이 속한 달력 분기로 묶음. YoY는 4분기 전 대비.
+        </p>
+      </Card>
+      <Card title="AI 투자 여력: 영업현금흐름(OCF) vs CAPEX·FCF">
+        <CashFlowCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          영업현금흐름=현금흐름표 &quot;영업활동으로 인한 현금흐름&quot;(SEC XBRL), FCF=영업현금흐름−CAPEX(위 카드와 같은 유형자산 취득). 회사 발표 FCF와 다를 수 있음
+          (예: 아마존은 금융리스 원금 상환까지 빼서 발표). CAPEX÷OCF가 오르면 AI 투자가 번 돈을 더 많이 쓰고 있다는 뜻이라, 100%에 가까워지면 차입·자사주 축소 등으로 이어질 수 있음.
         </p>
       </Card>
       <Card title="메모리 실적 기대: 삼성전자·SK하이닉스 12M Fwd EPS">
