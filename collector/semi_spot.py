@@ -34,11 +34,13 @@ ITEMS = [
     ("TLC256", "NAND 256Gb TLC 웨이퍼", "256Gb TLC", "$/개(다이 환산)"),
 ]
 SERIES_IDS = [f"AI:SEMI:{k}" for k, *_ in ITEMS]
+DEBUG_NAMES: set | None = None  # 백필 때 표의 DDR5 품목명을 모아 출력(이름 바뀐 품목 찾기용)
 MONTHS = {m: i for i, m in enumerate(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", "", s).lower()
+    # 예전 표는 "16G"처럼 b 없이 쓴 때가 있어 "16gb"→"16g"로 맞춤
+    return re.sub(r"(\d)gb", r"\1g", re.sub(r"\s+", "", s).lower())
 
 
 def _text(cell: str) -> str:
@@ -68,6 +70,8 @@ def parse(page: str) -> dict[str, tuple[str, float]]:
                     break
             if len(nums) < 5:  # 고가·저가·세션 고가·세션 저가·세션 평균
                 continue
+            if name.startswith("ddr5") and DEBUG_NAMES is not None:
+                DEBUG_NAMES.add(cells[0])
             for key, _, label, _ in ITEMS:
                 if key not in out and name.startswith(_norm(label)):
                     out[key] = (date, nums[4])
@@ -107,6 +111,7 @@ def collect() -> None:
 
 WAYBACK_CDX = "https://web.archive.org/cdx/search/cdx"
 WAYBACK_FROM = "2021"  # DDR5 현물가가 나온 뒤부터
+BUDGET_SEC = 70 * 60  # 한 번에 70분까지(워크플로 90분 제한), 남으면 다시 실행하면 이어감
 
 
 def backfill() -> None:
@@ -118,16 +123,41 @@ def backfill() -> None:
     stamps = [x[0] for x in r.json()[1:]]
     print(f"[반도체 현물가 백필] 저장본 {len(stamps)}개 ({stamps[0][:8] if stamps else '-'}~{stamps[-1][:8] if stamps else '-'})", flush=True)
     _ensure_series()
+    global DEBUG_NAMES
+    DEBUG_NAMES = set()
+    # DDR5 칩 값이 있는 주를 다 된 주로 봄(예전 저장본은 DDR5 칩 이름이 달라 빠졌던 주를 다시 읽게)
+    done = {r["date"] for r in db.select("macro_observations", "select=date&series_id=eq.AI:SEMI:DDR5_16G&limit=10000")}
+    # 아카이브가 느리고 자주 막혀서 주 1개만(모듈·웨이퍼는 원래 주간). 최근부터, 이미 값이 있는 주는 건너뜀(이어서 실행 가능)
+    week = lambda d: dt.date(int(d[:4]), int(d[4:6]), int(d[6:8])).isocalendar()[:2]
+    done_weeks = {week(d.replace("-", "")) for d in done}
+    todo, seen = [], set()
+    for ts in reversed(stamps):
+        w = week(ts)
+        if w not in done_weeks and w not in seen:
+            seen.add(w)
+            todo.append(ts)
+    print(f"[반도체 현물가 백필] 남은 저장본 {len(todo)}개", flush=True)
     acc: dict[str, dict[str, float]] = {k: {} for k, *_ in ITEMS}
     fails = 0
-    for i, ts in enumerate(stamps):
+    started = time.time()
+
+    def flush() -> None:
+        rows = [{"series_id": f"AI:SEMI:{k}", "date": d, "value": v} for k, pts in acc.items() for d, v in pts.items()]
+        db.upsert("macro_observations", rows)
+
+    for i, ts in enumerate(todo):
+        if time.time() - started > BUDGET_SEC:
+            print(f"[반도체 현물가 백필] 시간 예산 끝, {ts[:8]}부터는 다음 실행에서 이어감")
+            break
         page = None
+        err = None
         for attempt in range(3):
             try:
                 page = _fetch(f"https://web.archive.org/web/{ts}id_/https://www.dramexchange.com/")
                 break
             except Exception as e:
-                time.sleep(3 * (attempt + 1))
+                # 아카이브는 분당 15회 정도 넘으면 몇 분간 접속을 막음(429 → connection refused)
+                time.sleep(300 if ("429" in str(e) or "refused" in str(e)) else 10)
                 err = e
         if page is None:
             fails += 1
@@ -135,14 +165,12 @@ def backfill() -> None:
             continue
         for key, (date, value) in parse(page).items():
             acc[key].setdefault(date, value)  # 같은 날짜면 처음 본 값
-        if i % 50 == 0:
-            print(f"  {i}/{len(stamps)} {ts[:8]}", flush=True)
-        time.sleep(0.7)
-    rows = [{"series_id": f"AI:SEMI:{k}", "date": d, "value": v} for k, pts in acc.items() for d, v in pts.items()]
-    db.upsert("macro_observations", rows)
+        if i % 20 == 19:
+            flush()
+            print(f"  {i + 1}/{len(todo)} {ts[:8]}", flush=True)
+        time.sleep(8)  # 분당 6회 남짓
+    flush()
     for k, pts in acc.items():
-        if pts:
-            print(f"[반도체 현물가 백필] {k}: {len(pts)}개 {min(pts)}~{max(pts)}")
-        else:
-            print(f"[반도체 현물가 백필] {k}: 없음")
+        print(f"[반도체 현물가 백필] {k}: 이번에 {len(pts)}개" + (f" {min(pts)}~{max(pts)}" if pts else ""))
     print(f"[반도체 현물가 백필] 실패한 저장본 {fails}개")
+    print(f"[반도체 현물가 백필] 표에 나온 DDR5 품목명: {sorted(DEBUG_NAMES)}")
