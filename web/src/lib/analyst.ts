@@ -37,7 +37,7 @@ function addUsage(acc: Usage, model: string, u: Anthropic.Beta.BetaUsage) {
   acc.cost += (inp * pin + out * pout + cr * pin * 0.1 + cw * pin * 1.25) / 1e6 + s * 0.01;
 }
 
-// ---------- 대화 저장 (025 SQL) ----------
+// ---------- 대화 저장 (027 SQL) ----------
 
 export type Chat = { id: string; title: string; created_at: string; updated_at: string };
 export type ChatMeta = { model?: string; mode?: Mode; tools?: string[]; usage?: Usage; error?: string };
