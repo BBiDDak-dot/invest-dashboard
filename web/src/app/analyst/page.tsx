@@ -14,7 +14,7 @@ export default async function AnalystPage({ searchParams }: PageProps<"/analyst"
       <SetupNotice />
       {missing && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          대화 기록 테이블이 아직 없어 답은 되지만 저장되지 않음. Supabase SQL Editor에서 025_analyst_chats.sql을 한 번 실행해야 함.
+          대화 기록 테이블이 아직 없어 답은 되지만 저장되지 않음. Supabase SQL Editor에서 027_analyst_chats.sql을 한 번 실행해야 함.
         </div>
       )}
       {!process.env.ANTHROPIC_API_KEY && (
