@@ -16,7 +16,7 @@ on:
         default: ""
 
 concurrency:
-  group: collect-full
+  group: collect-full-${{ github.ref_name }}  # 브랜치 시험 실행이 main 수집을 막지 않게
   cancel-in-progress: false
 
 jobs:

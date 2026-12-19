@@ -6,13 +6,13 @@ import { LineChart } from "./LineChart";
 import { StackedBarChart } from "./StackedBarChart";
 
 // 4색 팔레트 뒤로 이어 쓰는 색 (기타는 회색)
-const COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)", "#c99a06", "#d9467f", "#0e9f9f"];
+export const COLORS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)", "#c99a06", "#d9467f", "#0e9f9f"];
 const OTHER = "#9ca3af";
 
-const find = (rows: MacroRow[], id: string) => rows.find((r) => r.series_id === id);
+export const find = (rows: MacroRow[], id: string) => rows.find((r) => r.series_id === id);
 
 // 같은 날짜 축으로 맞춤
-function align(rows: MacroRow[]) {
+export function align(rows: MacroRow[]) {
   const labels = [...new Set(rows.flatMap((r) => r.history.map((h) => h.date)))].sort();
   return {
     labels,
@@ -24,14 +24,14 @@ function align(rows: MacroRow[]) {
 }
 
 // 몇 칸 전 값 대비 변화율
-function change(row: MacroRow | undefined, back: number) {
+export function change(row: MacroRow | undefined, back: number) {
   const h = row?.history ?? [];
   const last = h.at(-1)?.value;
   const prev = h.at(-1 - back)?.value;
   return last != null && prev ? (last / prev - 1) * 100 : null;
 }
 
-function Pct({ v, label }: { v: number | null; label: string }) {
+export function Pct({ v, label }: { v: number | null; label: string }) {
   if (v == null) return null;
   return (
     <span className="ml-2 text-xs font-normal text-zinc-500">
@@ -40,7 +40,7 @@ function Pct({ v, label }: { v: number | null; label: string }) {
   );
 }
 
-function Box({ title, date, children, wide }: { title: string; date?: string; children: React.ReactNode; wide?: boolean }) {
+export function Box({ title, date, children, wide }: { title: string; date?: string; children: React.ReactNode; wide?: boolean }) {
   return (
     <div className={`min-w-0 rounded-md border border-zinc-200 p-3 dark:border-zinc-800 ${wide ? "md:col-span-2" : ""}`}>
       <div className="flex items-baseline justify-between gap-2">
@@ -363,7 +363,7 @@ const SEMI_GROUPS: { title: string; keys: string[] }[] = [
   { title: "DRAM 칩", keys: ["DDR5_16G", "DDR4_16G", "DDR4_8G", "GDDR6_8G"] },
   { title: "NAND 웨이퍼", keys: ["TLC512", "TLC256"] },
 ];
-const md = (d: string) => `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
+export const md = (d: string) => `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
 
 export function SemiSpotCards({ rows }: { rows: MacroRow[] }) {
   if (!rows.some((r) => r.series_id.startsWith("AI:SEMI:"))) return <Empty>반도체 현물가 데이터 없음. 다음 수집(반도체 현물가) 때 채워짐.</Empty>;
