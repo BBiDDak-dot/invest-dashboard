@@ -106,6 +106,7 @@ def collect() -> None:
 
 
 WAYBACK_CDX = "https://web.archive.org/cdx/search/cdx"
+BUDGET_SEC = 75 * 60
 
 
 def _cdx(url: str) -> list[str]:
@@ -120,6 +121,7 @@ def backfill() -> None:
     _ensure_series()
     _save_seed()
     acc: dict[str, dict[str, float]] = {k: {} for k, *_ in ITEMS}
+    t0 = time.time()
     for s in SOURCES + [""]:  # 예전(2015~)엔 Source 없이 한 주소
         try:
             caps = _cdx(f"dramexchange.com/Home/HomePrice?Source={s}*" if s else "dramexchange.com/Home/HomePrice")
@@ -128,11 +130,14 @@ def backfill() -> None:
             continue
         print(f"[반도체 계약가 백필] {s}: 저장본 {len(caps)}개 {caps[0][:8] if caps else ''}~{caps[-1][:8] if caps else ''}", flush=True)
         seen_month: set[str] = set()
-        for cap in reversed(caps):  # 최근부터, 달마다 두 개까지만(반월 발표)
+        for cap in reversed(caps):  # 최근부터, 달마다 하나(월 발표라 충분)
             ts, orig = cap.split("|", 1)
-            if sum(1 for m in seen_month if m.startswith(ts[:6])) >= 2:
+            if ts[:6] in seen_month:
                 continue
-            seen_month.add(ts[:8])
+            if time.time() - t0 > BUDGET_SEC:
+                print("[반도체 계약가 백필] 시간 예산 끝, 여기까지 저장", flush=True)
+                break
+            seen_month.add(ts[:6])
             data = None
             for attempt in range(3):
                 try:
