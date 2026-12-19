@@ -240,3 +240,42 @@ export function CdsNewsSection() {
     </div>
   );
 }
+
+// ---------- 회사채 수익률(프랑크푸르트 시세) ----------
+
+const BONDS = [
+  { key: "CRWV31", name: "코어위브 9% 2031" },
+  { key: "ORCL32", name: "오라클 2032" },
+  { key: "ORCL35", name: "오라클 2035" },
+];
+
+export function BondYieldCards({ rows }: { rows: MacroRow[] }) {
+  const items = BONDS.map((b, i) => ({ ...b, color: COLORS[i], y: find(rows, `AI:BOND:${b.key}`), s: find(rows, `AI:BONDSPR:${b.key}`) })).filter((b) => b.y && b.y.history.length);
+  if (!items.length) return <Empty>회사채 수익률 데이터 없음. 다음 전체 수집(회사채 수익률) 때부터 쌓임.</Empty>;
+  const ys = union(items.map((b) => b.y!.history));
+  const withS = items.filter((b) => b.s && b.s.history.length);
+  const ss = union(withS.map((b) => b.s!.history));
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
+        {items.map((b) => (
+          <span key={b.key}>
+            <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: b.color }} />
+            {b.name} <b>{num(b.y!.history.at(-1)!.value, 2)}%</b>
+            {b.s?.history.length ? <span className="text-xs text-zinc-500"> ({b.s.name.split(" ").slice(-2).join(" ")} {num(b.s.history.at(-1)!.value, 0)}bp)</span> : null}
+          </span>
+        ))}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Box title="만기수익률 (%)" date={ys.labels.at(-1) && md(ys.labels.at(-1)!)}>
+          <LineChart labels={ys.labels} series={items.map((b, i) => ({ name: b.name, color: b.color, values: ys.values[i], connect: true, dots: ys.labels.length <= 60 }))} height={220} decimals={2} />
+        </Box>
+        {withS.length > 0 && (
+          <Box title="미 국채 대비 스프레드 (bp)" date={ss.labels.at(-1) && md(ss.labels.at(-1)!)}>
+            <LineChart labels={ss.labels} series={withS.map((b, i) => ({ name: b.name, color: b.color, values: ss.values[i], connect: true, dots: ss.labels.length <= 60 }))} height={220} decimals={0} />
+          </Box>
+        )}
+      </div>
+    </div>
+  );
+}

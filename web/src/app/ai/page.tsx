@@ -1,5 +1,5 @@
 import { CapexCards, CashFlowCards, FwdEpsCards, OpenRouterCards, RampCards, SemiSpotCards, TsmcCard } from "@/components/AiCycle";
-import { CdsNewsSection, ContractCards, CreditRiskCards, MemoryRevCards } from "@/components/AiCredit";
+import { BondYieldCards, CdsNewsSection, ContractCards, CreditRiskCards, MemoryRevCards } from "@/components/AiCredit";
 import { ArrSection } from "@/components/ArrSection";
 import { Card } from "@/components/Card";
 import { SetupNotice } from "@/components/SetupNotice";
@@ -82,6 +82,13 @@ export default async function AiPage() {
           CDS는 무료 출처가 없어 주가로 계산한 부도거리(Merton 모형, Bharath·Shumway 2008 단순화 공식)를 씀. 시가총액·주가 변동성·차입금(SEC 공시, 단기 차입+장기 차입×½, 금융리스 포함)으로
           자산가치가 부채 아래로 떨어지기까지 표준편차 몇 개만큼 남았는지 계산. 2 아래면 위험, 1 아래면 매우 위험으로 봄. 1년 부도확률은 실제 확률이 아니라 위험 순위·추세용이고, 환산 스프레드는
           부도확률×(1−회수율 40%)로 CDS와 단위만 맞춘 참고값. 운용리스(데이터센터 임차)는 빠져 있어 네오클라우드 위험은 실제보다 낮게 나올 수 있음. Source: SEC XBRL, Yahoo Finance.
+        </p>
+      </Card>
+      <Card title="AI 신용: 코어위브·오라클 회사채 수익률">
+        <BondYieldCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          같은 채권이 상장된 프랑크푸르트 거래소 시세(마지막 가격 기준 만기수익률)를 하루 두 번 기록. 미국 장외 체결가(FINRA TRACE)와 조금 다를 수 있고, 무료 과거 이력이 없어 2026-12부터 쌓임.
+          스프레드=수익률−만기가 가장 가까운 미 국채 금리(FRED). CDS가 오르면 보통 회사채 스프레드도 같이 벌어져, CDS를 대신해 매일 볼 수 있는 시장 가격임. Source: Deutsche Börse, FRED.
         </p>
       </Card>
       <Card title="AI 신용: 보도된 CDS 프리미엄">
