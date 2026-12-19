@@ -18,7 +18,11 @@ export default async function NotesPage() {
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <NewNoteButton />
           <span className="text-xs text-zinc-500">
-            매주 토요일 07시에 AI가 한 주 데이터를 보고 이번 주 노트 초안을 채워 둠(텔레그램 알림). 읽고 고친 뒤 AI 리뷰를 받음. 자료 판독 Gemini · 종목 발굴(웹 검색)·최종 리뷰 Claude.
+            매주 토요일 07시에 AI가 한 주 데이터를 보고 이번 주 노트 초안을 채워 둠(텔레그램 알림). 읽고 고친 뒤 AI 리뷰를 받음. 자료 판독 Gemini · 종목 발굴(웹 검색)·최종 리뷰 Claude. 리뷰에는{" "}
+            <Link href="/research" className="underline">
+              주간 종목 전수 스캔·이벤트 딥다이브
+            </Link>{" "}
+            결과도 들어감.
           </span>
         </div>
         {rows.length === 0 ? (

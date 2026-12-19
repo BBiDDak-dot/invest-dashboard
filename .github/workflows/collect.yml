@@ -41,6 +41,9 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}  # 없으면 산업 클리핑은 키워드 규칙으로 분류
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # 이벤트 딥다이브 판단. 없으면 Gemini 조사만
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}  # 이벤트 딥다이브 알림
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}  # 관세청 수출 통계. 없으면 수출 데이터만 건너뜀
           PYTHONUNBUFFERED: "1"  # 로그가 바로 보이게  # 없으면 OpenRouter 토큰 지표만 건너뜀
