@@ -234,7 +234,7 @@ def collect() -> None:
     try:
         db.select("event_reports", "select=id&limit=1")
     except Exception:
-        print("[딥다이브] event_reports 테이블 없음: Supabase에서 025_ai_research.sql을 실행해야 함. 건너뜀")
+        print("[딥다이브] event_reports 테이블 없음: Supabase에서 026_ai_research.sql을 실행해야 함. 건너뜀")
         return
     events = find_events()
     if not events:

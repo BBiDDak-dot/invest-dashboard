@@ -18,7 +18,7 @@ export default async function ResearchPage({ searchParams }: PageProps<"/researc
       <SetupNotice />
       {missing && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          AI 리서치 테이블이 아직 없음. Supabase SQL Editor에서 025_ai_research.sql을 한 번 실행해야 함.
+          AI 리서치 테이블이 아직 없음. Supabase SQL Editor에서 026_ai_research.sql을 한 번 실행해야 함.
         </div>
       )}
 

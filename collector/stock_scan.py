@@ -243,7 +243,7 @@ def collect() -> None:
     try:
         db.select("scan_runs", "select=week_start&limit=1")
     except Exception:
-        raise RuntimeError("scan_runs 테이블 없음: Supabase에서 025_ai_research.sql을 먼저 실행해야 함")
+        raise RuntimeError("scan_runs 테이블 없음: Supabase에서 026_ai_research.sql을 먼저 실행해야 함")
     today = dt.datetime.now(KST).date()
     week = _week_start(today).isoformat()
     exclude = {w["ticker"] for w in db.select("watchlist", "select=ticker")}
