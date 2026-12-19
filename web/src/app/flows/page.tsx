@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Card, Empty } from "@/components/Card";
 import { LineChart } from "@/components/LineChart";
+import { MacroGrid } from "@/components/MacroGrid";
 import { SetupNotice } from "@/components/SetupNotice";
 import type { MarketFlow, StockFlow } from "@/lib/db";
 import { changeColor, num } from "@/lib/format";
-import { getFlows, getStockFlows, getWatchItems } from "@/lib/queries";
+import { getCredit, getFlows, getStockFlows, getWatchItems, sliceHistory } from "@/lib/queries";
 
 const RANGES = { "1m": ["1개월", 31], "3m": ["3개월", 92], "6m": ["6개월", 183], "1y": ["1년", 365], "2y": ["2년", 730], "3y": ["3년", 1095] } as const;
 type Range = keyof typeof RANGES;
@@ -172,7 +173,7 @@ export default async function FlowsPage({ searchParams }: PageProps<"/flows">) {
   const top = pick(sp.top, Object.keys(TOP_DAYS) as TopDays[], "5");
   const who = pick(sp.who, Object.keys(WHO) as Who[], "f");
   const days = RANGES[range][1];
-  const [kospi, kosdaq] = await Promise.all([getFlows("KOSPI", days), getFlows("KOSDAQ", days)]);
+  const [kospi, kosdaq, credit] = await Promise.all([getFlows("KOSPI", days), getFlows("KOSDAQ", days), getCredit(3)]);
   return (
     <>
       <SetupNotice />
@@ -194,6 +195,10 @@ export default async function FlowsPage({ searchParams }: PageProps<"/flows">) {
         <MarketChart market="KOSPI" rows={kospi} />
         <MarketChart market="KOSDAQ" rows={kosdaq} />
       </div>
+      <Card title={`신용융자 잔고 (최근 ${RANGES[range][0]})`}>
+        <MacroGrid rows={sliceHistory(credit, days / 365)} />
+        <p className="mt-2 text-xs text-zinc-400">개인이 증권사에서 빌려 산 주식 금액. 금융투자협회 자료.</p>
+      </Card>
       <TopStocks range={range} days={top} who={who} />
     </>
   );

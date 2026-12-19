@@ -84,7 +84,8 @@ export async function siteDigest(): Promise<string> {
   const id = (r: MacroRow) => r.series_id;
   group("매크로 경제 지표", macro.filter((r) => !/^(CNN|FG|KOFIA|MDD|VAL|SHIP|HORMUZ|CURVE|OIL):/.test(id(r)) && !/^YF:(BZ|RB|HO)=F$/.test(id(r))));
   group("지수 밸류에이션", macro.filter((r) => id(r).startsWith("VAL:")));
-  group("심리 지표 (공포탐욕·신용융자·MDD)", macro.filter((r) => /^(CNN|FG|KOFIA|MDD):/.test(id(r))));
+  group("심리 지표 (공포탐욕·MDD)", macro.filter((r) => /^(CNN|FG|MDD):/.test(id(r))));
+  group("수급 (신용융자 잔고)", macro.filter((r) => id(r).startsWith("KOFIA:")));
   group("에너지·해운", macro.filter((r) => /^(SHIP|HORMUZ):/.test(id(r)) || /^YF:(BZ|RB|HO)=F$/.test(id(r))));
   group("AI 사이클 (토큰·CAPEX·TSMC·Ramp)", ai);
 

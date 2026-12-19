@@ -6,7 +6,7 @@ import { liveQuotes } from "@/lib/live";
 import { noteText } from "@/lib/noteContext";
 import type { WeeklyNote } from "@/lib/notes";
 import { getPbrBand } from "@/lib/pbrBand";
-import { daysAgo, getAi, getCalendarEvents, getExports, getMacro, getPortfolio, isMdd, isOil, isSentiment, isShip, isHormuz, isValuation, type MacroRow } from "@/lib/queries";
+import { daysAgo, getAi, getCalendarEvents, getExports, getMacro, getPortfolio, isCredit, isMdd, isOil, isSentiment, isShip, isHormuz, isValuation, type MacroRow } from "@/lib/queries";
 
 // 대화형 애널리스트가 쓰는 도구. 모두 읽기 전용이며 결과는 모델이 읽기 쉬운 짧은 글로 돌려줌.
 
@@ -54,7 +54,7 @@ export const TOOLS: Def[] = [
     name: "get_indicators",
     label: "지표 조회",
     description:
-      "사이트 지표의 최신값과 1주·1개월·3개월·1년 전 값. group: macro(미국 금리·물가·PMI·고용·환율), valuation(KOSPI·KOSDAQ·S&P500·NDX PER/PBR), sentiment(공포탐욕·신용융자·지수 MDD), energy(유가·석유제품·해운 운임·호르무즈), ai(OpenRouter 토큰·빅테크 CAPEX·TSMC 월매출·Ramp AI), exports(한국 품목별 수출). 각 줄 앞 [ID]는 get_indicator_history에 씀.",
+      "사이트 지표의 최신값과 1주·1개월·3개월·1년 전 값. group: macro(미국 금리·물가·PMI·고용·환율), valuation(KOSPI·KOSDAQ·S&P500·NDX PER/PBR), sentiment(공포탐욕·지수 MDD·신용융자 잔고), energy(유가·석유제품·해운 운임·호르무즈), ai(OpenRouter 토큰·빅테크 CAPEX·TSMC 월매출·Ramp AI), exports(한국 품목별 수출). 각 줄 앞 [ID]는 get_indicator_history에 씀.",
     input_schema: {
       type: "object",
       properties: { group: { type: "string", enum: ["macro", "valuation", "sentiment", "energy", "ai", "exports"] } },
@@ -395,9 +395,9 @@ async function groupRows(group: string, years = 2): Promise<MacroRow[]> {
   const rows = await getMacro(days);
   const id = (r: MacroRow) => r.series_id;
   if (group === "valuation") return rows.filter((r) => isValuation(id(r)));
-  if (group === "sentiment") return rows.filter((r) => isSentiment(id(r)) || isMdd(id(r)));
+  if (group === "sentiment") return rows.filter((r) => isSentiment(id(r)) || isCredit(id(r)) || isMdd(id(r)));
   if (group === "energy") return rows.filter((r) => isOil(id(r)) || isShip(id(r)) || isHormuz(id(r)) || id(r) === "YF:CL=F");
-  return rows.filter((r) => !isValuation(id(r)) && !isSentiment(id(r)) && !isMdd(id(r)) && !isOil(id(r)) && !isShip(id(r)) && !isHormuz(id(r)) && !id(r).startsWith("CURVE:"));
+  return rows.filter((r) => !isValuation(id(r)) && !isSentiment(id(r)) && !isCredit(id(r)) && !isMdd(id(r)) && !isOil(id(r)) && !isShip(id(r)) && !isHormuz(id(r)) && !id(r).startsWith("CURVE:"));
 }
 
 async function indicators(group: string) {

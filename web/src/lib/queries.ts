@@ -165,9 +165,11 @@ const MACRO_ORDER = [
   "VAL:SPX_TPBR",
 ];
 
-// 지표 탭은 매크로(경제 지표·지수 밸류에이션) / 에너지(유가·석유제품·선물 곡선) / 심리(공포탐욕·신용잔고·MDD)
-// 심리 지표 (공포탐욕지수·신용잔고)
-export const isSentiment = (id: string) => /^(CNN|FG|KOFIA):/.test(id);
+// 지표 탭은 매크로(경제 지표·지수 밸류에이션) / 에너지(유가·석유제품·선물 곡선) / 심리(공포탐욕·MDD)
+// 심리 지표 (공포탐욕지수)
+export const isSentiment = (id: string) => /^(CNN|FG):/.test(id);
+// 신용융자 잔고. 개인 레버리지 자금 흐름이라 수급 탭에서 보여줌
+export const isCredit = (id: string) => id.startsWith("KOFIA:");
 // 4대 지수 고점 대비 하락률. 심리 탭에서 한 차트로 겹쳐 보여줌
 export const isMdd = (id: string) => id.startsWith("MDD:");
 // 지수 밸류에이션 (12M Fwd·Trailing PER·PBR). 매크로 탭에서 따로 묶어 보여줌
@@ -186,7 +188,7 @@ export const isHormuz = (id: string) => id.startsWith("HORMUZ:");
 export const isAi = (id: string) => id.startsWith("AI:");
 // 품목별 수출(관세청). 수출 데이터 탭에서 따로 보여줌
 export const isExport = (id: string) => /^EXPP?:/.test(id);
-export const isEconomic = (id: string) => !isAi(id) && !isExport(id) && !isSentiment(id) && !isMdd(id) && !isValuation(id) && !isOil(id) && !isCurve(id) && !isShip(id) && !isHormuz(id);
+export const isEconomic = (id: string) => !isAi(id) && !isExport(id) && !isSentiment(id) && !isCredit(id) && !isMdd(id) && !isValuation(id) && !isOil(id) && !isCurve(id) && !isShip(id) && !isHormuz(id);
 export const isFearGreed = (id: string) => /^(CNN|FG):/.test(id);
 
 export async function getMacro(days = 365 * 3): Promise<MacroRow[]> {
@@ -270,9 +272,18 @@ export async function getExportPrelim(): Promise<MacroRow[]> {
   return series.map((s) => ({ ...s, history: by.get(s.series_id) ?? [] }));
 }
 
-// 심리 탭: 공포탐욕·신용융자 장기 이력 (최근 3년 일별, 그 전 주별로 저장됨)
+// 심리 탭: 공포탐욕 장기 이력 (최근 3년 일별, 그 전 주별로 저장됨)
 export async function getSentiment(years = 20): Promise<MacroRow[]> {
-  const series = (await select<MacroSeries>("macro_series", "select=*&or=(series_id.like.CNN:*,series_id.like.FG:*,series_id.like.KOFIA:*)")).sort(
+  return getMacroLong("select=*&or=(series_id.like.CNN:*,series_id.like.FG:*)", years);
+}
+
+// 수급 탭: 신용융자 잔고 (최근 3년 일별, 그 전 주별)
+export async function getCredit(years: number): Promise<MacroRow[]> {
+  return getMacroLong("select=*&series_id=like.KOFIA:*", years);
+}
+
+async function getMacroLong(seriesQuery: string, years: number): Promise<MacroRow[]> {
+  const series = (await select<MacroSeries>("macro_series", seriesQuery)).sort(
     (a, b) => (MACRO_ORDER.indexOf(a.series_id) + 1 || 99) - (MACRO_ORDER.indexOf(b.series_id) + 1 || 99),
   );
   return Promise.all(
