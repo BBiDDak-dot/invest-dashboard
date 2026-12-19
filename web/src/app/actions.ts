@@ -6,7 +6,10 @@ import { redirect } from "next/navigation";
 import { AUTH_COOKIE, authToken } from "@/lib/auth";
 import { count, insert, remove, select, storage, update, type Security, type WatchItem } from "@/lib/db";
 import { writeEarningsReport, reportInput } from "@/lib/earningsReport";
-import { getCash, getEarningsTarget, getFeeRates, getWatchItems } from "@/lib/queries";
+import { getCash, getEarningsTarget, getFeeRates, getPortfolio, getWatchItems } from "@/lib/queries";
+import { currentWeights, getNote, getPrevNote, mondayOf, templateBlocks, type NoteBlock, type NoteReview, type NoteTarget } from "@/lib/notes";
+import { noteText, siteDigest } from "@/lib/noteContext";
+import { aiError, briefWithGemini, finalWithClaude, ideasWithClaude, noteImages, REVIEW_MODELS } from "@/lib/noteReview";
 import { kstToday } from "@/lib/format";
 import { buildLedger, cashDelta, estimateFee, flowDelta, type CashFlow, type Trade } from "@/lib/trades";
 import { summarizeReports, summarizeVideo } from "@/lib/summarize";
@@ -555,4 +558,128 @@ export async function deleteCalendarEvent(id: string): Promise<ActionState> {
     revalidatePath("/", "layout");
     return "삭제함";
   });
+}
+
+// ---------- 주간 투자 노트 ----------
+
+// 이번 주 노트를 열거나(있으면) 새로 만듦. 목표 비중은 현재 보유 비중으로 미리 채움
+export async function createWeeklyNote(): Promise<{ id?: number; error?: string }> {
+  try {
+    await requireAuth();
+    const week = mondayOf(kstToday());
+    const [exist] = await select<{ id: number }>("weekly_notes", `select=id&week_start=eq.${week}`);
+    if (exist) return { id: exist.id };
+    const [prev, pf] = await Promise.all([getPrevNote(week), getPortfolio()]);
+    const round = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);
+    // 지난주 목표 비중이 있으면 이어 쓰고, 없으면 현재 비중
+    const targets: NoteTarget[] = prev?.targets?.length
+      ? prev.targets
+      : [
+          ...pf.holdings.map((h) => ({ ticker: h.ticker, name: h.name, market: h.market, target: round(h.weight) })),
+          { ticker: "CASH", name: "현금", market: "CASH" as const, target: round(pf.total ? (pf.cash / pf.total) * 100 : null) },
+        ];
+    const [row] = await insert<{ id: number }>("weekly_notes", { week_start: week, title: `${week} 주간 투자 노트`, blocks: templateBlocks(), targets });
+    revalidatePath("/notes");
+    return { id: row.id };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function saveWeeklyNote(id: number, patch: { title?: string; blocks?: NoteBlock[]; targets?: NoteTarget[] }): Promise<ActionState> {
+  return run(async () => {
+    await update("weekly_notes", `id=eq.${id}`, { ...patch, updated_at: new Date().toISOString() });
+  });
+}
+
+export async function deleteWeeklyNote(id: number): Promise<ActionState> {
+  const state = await run(async () => {
+    await remove("weekly_notes", `id=eq.${id}`);
+  });
+  if (!state?.error) revalidatePath("/notes");
+  return state;
+}
+
+const IMAGE_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+
+// 노트 사진: 브라우저가 Supabase Storage에 바로 올리도록 서명된 주소 발급
+export async function prepareNoteImage(noteId: number, type: string): Promise<{ path?: string; url?: string; error?: string }> {
+  try {
+    await requireAuth();
+    const ext = IMAGE_EXT[type];
+    if (!ext) throw new Error("PNG·JPG·WEBP·GIF 사진만 올릴 수 있음");
+    const path = `${noteId}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    return { path, url: await storage.signUpload("notes", path) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export async function noteImageUrl(path: string): Promise<string> {
+  await requireAuth();
+  return storage.signDownload("notes", path, 86400);
+}
+
+// ---------- 주간 노트 AI 리뷰 (단계마다 따로 불러 서버 5분 제한을 단계별로 씀) ----------
+
+async function reviewInput(id: number) {
+  const note = await getNote(id);
+  if (!note) throw new Error("노트를 찾을 수 없음");
+  const pf = await getPortfolio();
+  const current = currentWeights(pf);
+  return { note, pf, current, text: noteText(note, current) };
+}
+
+export async function runNoteReviewStep(id: number, step: "brief" | "ideas"): Promise<{ text?: string; error?: string }> {
+  try {
+    await requireAuth();
+    const { note, pf, text } = await reviewInput(id);
+    if (step === "brief") {
+      const [digest, images] = await Promise.all([siteDigest(), noteImages(note)]);
+      return { text: await briefWithGemini(text, digest, images) };
+    }
+    const held = pf.rows.map((r) => `${r.name}(${r.ticker})`).join(", ");
+    return { text: await ideasWithClaude(text, held) };
+  } catch (e) {
+    return { error: aiError(e) };
+  }
+}
+
+export async function runNoteReviewFinal(
+  id: number,
+  brief: string | null,
+  ideas: string | null,
+  errors: Record<string, string>,
+): Promise<{ ok?: boolean; error?: string }> {
+  try {
+    await requireAuth();
+  } catch (e) {
+    return { error: aiError(e) };
+  }
+  let final: string | undefined;
+  const errs = { ...errors };
+  try {
+    const { note, text } = await reviewInput(id);
+    const prev = await getPrevNote(note.week_start);
+    const [digest, images] = await Promise.all([siteDigest(), noteImages(note)]);
+    final = await finalWithClaude({ note: text, prevNote: prev ? noteText(prev, {}) : null, brief, ideas, digest, images });
+  } catch (e) {
+    errs.final = aiError(e);
+  }
+  const review: NoteReview = {
+    brief: brief ?? undefined,
+    ideas: ideas ?? undefined,
+    final,
+    models: REVIEW_MODELS,
+    errors: Object.keys(errs).length ? errs : undefined,
+    at: new Date().toISOString(),
+  };
+  try {
+    await update("weekly_notes", `id=eq.${id}`, { review });
+  } catch (e) {
+    return { error: aiError(e) };
+  }
+  revalidatePath(`/notes/${id}`);
+  revalidatePath("/notes");
+  return errs.final ? { error: errs.final } : { ok: true };
 }
