@@ -22,7 +22,7 @@ web/        Next.js 화면 (Vercel 배포)
 4. **첫 수집**: Actions 탭 > collect > Run workflow, days에 `1000` 입력.
    종목 검색용 목록은 Actions 탭 > securities > Run workflow (이후 주 1회 자동).
 5. **Vercel 배포**: https://vercel.com 에서 이 저장소 import → Root Directory를 `web`으로 지정 →
-   환경변수 `SUPABASE_URL`, `SUPABASE_KEY`, `SITE_PASSWORD`(사이트 로그인 비밀번호), `GEMINI_API_KEY` 입력.
+   환경변수 `SUPABASE_URL`, `SUPABASE_KEY`, `SITE_PASSWORD`(사이트 로그인 비밀번호), `GEMINI_API_KEY` 입력. 주간 노트 AI 리뷰를 쓰려면 `OPENAI_API_KEY`(종목 발굴), `ANTHROPIC_API_KEY`(최종 리뷰)도 추가.
    `SITE_PASSWORD`가 없으면 누구나 볼 수 있고 편집은 막힘.
 
 ## 관심종목 관리
