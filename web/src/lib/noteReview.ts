@@ -6,11 +6,11 @@ import type { WeeklyNote } from "@/lib/notes";
 import { friendly } from "@/lib/summarize";
 
 // 주간 노트 AI 리뷰: 역할별로 다른 회사의 최상위 모델을 씀 (사용자 결정 2026-12-19)
-//  1) 자료 판독 = Gemini 4 Argon (사진·사이트 데이터)
+//  1) 자료 판독 = Gemini 4 Hydrogen (Argon은 유료 전용·12/15부터 Carbon으로 연결, 무료 키는 429) (사진·사이트 데이터)
 //  2) 신규 종목 발굴 = Claude Opus 5.5 + 웹 검색 (OpenAI는 사용자 요청으로 뺌)
 //  3) 리뷰·최종 의견 = Claude Opus 5.5
 export const REVIEW_MODELS = {
-  brief: process.env.NOTE_GEMINI_MODEL || "gemini-4-argon",
+  brief: process.env.NOTE_GEMINI_MODEL || "gemini-4-hydrogen",
   ideas: process.env.NOTE_IDEAS_MODEL || "claude-opus-5-5",
   final: process.env.NOTE_CLAUDE_MODEL || "claude-opus-5-5",
 };
