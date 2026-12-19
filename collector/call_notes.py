@@ -92,7 +92,7 @@ SCHEMA = {
         "required": ["i", "score", "company", "kind", "title_ko", "points", "tech"],
     },
 }
-MODELS = [os.environ.get("GEMINI_MODEL") or "gemini-4-argon", "gemini-flash-lite-latest", "gemini-flash-latest"]
+MODELS = [os.environ.get("GEMINI_MODEL") or "gemini-4-hydrogen", "gemini-flash-lite-latest", "gemini-flash-latest"]
 BATCH = 12
 BODY = 3500  # 블로그 글 본문 앞부분만 (글자)
 TRANSCRIPT = 40000  # 전사는 길어서 Q&A까지 들어가게 넉넉히

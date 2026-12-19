@@ -123,8 +123,8 @@ SCHEMA = {
         "required": ["i", "category", "industry", "score", "what", "title_ko", "companies"],
     },
 }
-# Gemini 4 Argon 먼저, 한도 초과·미지원이면 Lite(무료 한도 여유가 큼) → Flash
-MODELS = [os.environ.get("GEMINI_MODEL") or "gemini-4-argon", "gemini-flash-lite-latest", "gemini-flash-latest"]
+# Gemini 4 Hydrogen 먼저(Argon은 유료 전용), 한도 초과·미지원이면 Lite(무료 한도 여유가 큼) → Flash
+MODELS = [os.environ.get("GEMINI_MODEL") or "gemini-4-hydrogen", "gemini-flash-lite-latest", "gemini-flash-latest"]
 BATCH = 80  # 호출 수를 줄여 무료 한도 아끼기
 
 

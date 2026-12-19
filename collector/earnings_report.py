@@ -13,7 +13,7 @@ import time
 
 import requests
 
-MODELS = ["gemini-4-argon", "gemini-flash-latest", "gemini-flash-lite-latest"]
+MODELS = ["gemini-4-hydrogen", "gemini-flash-latest", "gemini-flash-lite-latest"]
 
 SYSTEM = """너는 한국 개인 투자자의 리서치 보조임. 상장사 한 곳의 최근 분기 실적이 전년 동기 대비 늘어난 이유를, 주어진 자료(실제 공시·기사)를 근거로 한국어 마크다운 분석 리포트로 작성함.
 
