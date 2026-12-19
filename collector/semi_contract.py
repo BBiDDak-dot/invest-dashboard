@@ -1,0 +1,170 @@
+"""반도체 메모리 고정거래가격(계약가, DRAMeXchange 첫 화면) → macro 테이블 AI:CONTRACT:{key}.
+
+- 출처: www.dramexchange.com 첫 화면이 불러오는 JSON(/Home/HomePrice?Source=...). 로그인 없이 보이지만
+  무료 공개분은 한 달 늦음(최신 달은 유료 회원 전용). PC DRAM은 보통 월말에 한 번(가끔 반월), NAND·SSD도 월 1회.
+- 날짜는 JSON의 show_day(대만 시간 발표일). 값은 세션 평균가(show_avg, 달러).
+- 과거 이력: 인터넷 아카이브에 저장된 같은 JSON 주소(only="반도체 계약가 백필"),
+  그 전은 국내 기사(연합뉴스 등 "DDR4 8Gb 고정거래가격")로 모은 값(CONTRACT_SEED, 값마다 출처).
+"""
+
+import datetime as dt
+import time
+
+import requests
+
+import db
+
+BASE = "https://www.dramexchange.com/Home/HomePrice?Source={}"
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+           "Accept-Language": "en-US,en;q=0.9", "Referer": "https://www.dramexchange.com/", "X-Requested-With": "XMLHttpRequest"}
+SRC = "DRAMeXchange"
+SOURCES = ["NationalDramContract", "NationalFlashContract", "PCC"]
+
+# (key, 화면 이름, JSON 품목명 앞부분(공백·대소문자 무시), 단위)
+ITEMS = [
+    ("DDR4_8G", "PC DRAM DDR4 8Gb 칩 고정거래가", "DDR4 8Gb 1Gx8", "$/개"),
+    ("DDR4_16G", "PC DRAM DDR4 16Gb 칩 고정거래가", "DDR4 16Gb 2Gx8", "$/개"),
+    ("SODIMM5_8", "DDR5 8GB SO-DIMM 모듈 고정거래가", "DDR5 8GB SO-DIMM", "$/모듈"),
+    ("SODIMM4_8", "DDR4 8GB SO-DIMM 모듈 고정거래가", "DDR4 8GB SO-DIMM", "$/모듈"),
+    ("SODIMM4_16", "DDR4 16GB SO-DIMM 모듈 고정거래가", "DDR4 16GB SO-DIMM", "$/모듈"),
+    ("NAND128", "NAND 128Gb MLC 고정거래가(메모리카드용)", "NAND 128Gb 16Gx8", "$/개"),
+    ("NAND64", "NAND 64Gb MLC 고정거래가(메모리카드용)", "NAND 64Gb 8Gx8", "$/개"),
+    ("SSD1T", "PC용 SSD 1TB 고정거래가", "1TB-mSATA/M.2 TLC PCIe", "$/개"),
+    ("SSD512", "PC용 SSD 512GB 고정거래가", "512GB-mSATA/M.2 TLC PCIe", "$/개"),
+]
+SERIES_IDS = [f"AI:CONTRACT:{k}" for k, *_ in ITEMS]
+
+# 국내 기사로 모은 과거 월말 고정거래가(DRAMeXchange 발표, 달러). 아카이브에 없는 달을 채우는 용도.
+# (날짜, DDR4 8Gb, NAND 128Gb MLC, 출처 URL) — 값이 없으면 None
+CONTRACT_SEED: list[tuple[str, float | None, float | None, str]] = [
+    ("2026-07-31", 24.0, None, "https://siliconanalysts.com/market-data/dram-ddr4-price"),
+    ("2026-08-31", 25.0, None, "https://siliconanalysts.com/market-data/dram-ddr4-price"),
+    ("2026-09-30", 26.0, None, "https://siliconanalysts.com/market-data/dram-ddr4-price"),
+]
+
+
+def _norm(s: str) -> str:
+    return "".join(s.split()).lower()
+
+
+def parse(rows: list[dict]) -> dict[str, tuple[str, float]]:
+    """JSON 행들 → {key: (날짜, 평균가)}"""
+    out: dict[str, tuple[str, float]] = {}
+    for r in rows:
+        name = _norm(str(r.get("show_name") or r.get("Name") or ""))
+        avg, day = r.get("show_avg"), str(r.get("show_day") or "")[:10]
+        if not name or avg is None or len(day) != 10:
+            continue
+        for key, _, label, _ in ITEMS:
+            if key not in out and name.startswith(_norm(label)):
+                out[key] = (day, float(avg))
+    return out
+
+
+def _get_json(url: str):
+    r = requests.get(url, headers=HEADERS, timeout=60)
+    r.raise_for_status()
+    return r.json()
+
+
+def _ensure_series() -> None:
+    db.upsert("macro_series", [{"series_id": f"AI:CONTRACT:{k}", "source": SRC, "name": name, "unit": unit, "country": "US"}
+                               for k, name, _, unit in ITEMS])
+
+
+def _save_seed() -> None:
+    rows = []
+    for date, d8, n128, _ in CONTRACT_SEED:
+        if d8 is not None:
+            rows.append({"series_id": "AI:CONTRACT:DDR4_8G", "date": date, "value": d8})
+        if n128 is not None:
+            rows.append({"series_id": "AI:CONTRACT:NAND128", "date": date, "value": n128})
+    if rows:
+        have = {(r["series_id"], r["date"][:7]) for r in db.select("macro_observations", "select=series_id,date&series_id=in.(AI:CONTRACT:DDR4_8G,AI:CONTRACT:NAND128)")}
+        rows = [r for r in rows if (r["series_id"], r["date"][:7]) not in have]  # 같은 달 DRAMeXchange 값이 있으면 그걸 씀
+        if rows:
+            db.upsert("macro_observations", rows)
+
+
+def collect() -> None:
+    got: dict[str, tuple[str, float]] = {}
+    for s in SOURCES:
+        try:
+            got.update(parse(_get_json(BASE.format(s))))
+        except Exception as e:  # 한 표가 안 와도 나머지는 저장
+            print(f"[반도체 계약가] {s}: {e}", flush=True)
+    if not got:
+        raise RuntimeError("DRAMeXchange 계약가 JSON을 못 읽음(주소·구조 변경?)")
+    _ensure_series()
+    rows = [{"series_id": f"AI:CONTRACT:{k}", "date": d, "value": v} for k, (d, v) in got.items()]
+    db.upsert("macro_observations", rows)
+    _save_seed()
+    print("[반도체 계약가] " + ", ".join(f"{k} {d} {v}" for k, (d, v) in got.items()), flush=True)
+    missing = [k for k, *_ in ITEMS if k not in got]
+    if missing:
+        print(f"[반도체 계약가] JSON에 없는 품목: {', '.join(missing)}")
+
+
+WAYBACK_CDX = "https://web.archive.org/cdx/search/cdx"
+
+
+def _cdx(url: str) -> list[str]:
+    r = requests.get(WAYBACK_CDX, params={"url": url, "output": "json", "fl": "timestamp,original", "filter": "statuscode:200",
+                                          "collapse": "timestamp:8"}, headers=HEADERS, timeout=120)
+    r.raise_for_status()
+    return [f"{x[0]}|{x[1]}" for x in r.json()[1:]]
+
+
+def backfill() -> None:
+    """인터넷 아카이브에 저장된 계약가 JSON(주소별, 하루 하나)을 읽어 날짜별 값을 채움."""
+    _ensure_series()
+    _save_seed()
+    acc: dict[str, dict[str, float]] = {k: {} for k, *_ in ITEMS}
+    for s in SOURCES:
+        try:
+            caps = _cdx(f"dramexchange.com/Home/HomePrice?Source={s}*")
+        except Exception as e:
+            print(f"[반도체 계약가 백필] {s} 목록 실패: {e}", flush=True)
+            continue
+        print(f"[반도체 계약가 백필] {s}: 저장본 {len(caps)}개 {caps[0][:8] if caps else ''}~{caps[-1][:8] if caps else ''}", flush=True)
+        seen_month: set[str] = set()
+        for cap in reversed(caps):  # 최근부터, 달마다 두 개까지만(반월 발표)
+            ts, orig = cap.split("|", 1)
+            if sum(1 for m in seen_month if m.startswith(ts[:6])) >= 2:
+                continue
+            seen_month.add(ts[:8])
+            data = None
+            for attempt in range(3):
+                try:
+                    data = _get_json(f"https://web.archive.org/web/{ts}id_/{orig}")
+                    break
+                except Exception as e:
+                    err = e
+                    time.sleep(5 * (attempt + 1))
+            if data is None:
+                print(f"  {ts} 실패: {err}", flush=True)
+                continue
+            for key, (d, v) in parse(data if isinstance(data, list) else []).items():
+                acc[key].setdefault(d, v)
+            time.sleep(1.5)
+    rows = [{"series_id": f"AI:CONTRACT:{k}", "date": d, "value": v} for k, pts in acc.items() for d, v in pts.items()]
+    if rows:
+        db.upsert("macro_observations", rows)
+    for k, pts in acc.items():
+        print(f"[반도체 계약가 백필] {k}: {len(pts)}개 {min(pts) if pts else '-'}~{max(pts) if pts else '-'}")
+
+
+def probe() -> None:
+    """시험용: 지금 JSON 응답과 아카이브 저장본 수를 출력(저장 안 함)."""
+    for s in SOURCES:
+        try:
+            data = _get_json(BASE.format(s))
+            print(f"[계약가 점검] {s}: {len(data)}행 → {parse(data)}")
+        except Exception as e:
+            print(f"[계약가 점검] {s}: {e}")
+    for pat in ["dramexchange.com/Home/HomePrice*", "dramexchange.com/Price/getContractMsg*", "dramexchange.com/Price/Dram_Contract*"]:
+        try:
+            caps = _cdx(pat)
+            print(f"[계약가 점검] 아카이브 {pat}: {len(caps)}개, 앞 {caps[:3]}, 뒤 {caps[-3:]}")
+        except Exception as e:
+            print(f"[계약가 점검] 아카이브 {pat}: {e}")
