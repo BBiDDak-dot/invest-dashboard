@@ -8,6 +8,7 @@
 """
 
 import datetime as dt
+import re
 import time
 
 import requests
@@ -109,28 +110,38 @@ WAYBACK_CDX = "https://web.archive.org/cdx/search/cdx"
 BUDGET_SEC = 75 * 60
 
 
-def _cdx(url: str) -> list[str]:
-    r = requests.get(WAYBACK_CDX, params={"url": url, "output": "json", "fl": "timestamp,original", "filter": "statuscode:200",
-                                          "collapse": "timestamp:8"}, headers=HEADERS, timeout=120)
+def _cdx(url: str, collapse: bool = True) -> list[str]:
+    params = {"url": url, "output": "json", "fl": "timestamp,original", "filter": "statuscode:200"}
+    if collapse:
+        params["collapse"] = "timestamp:8"
+    r = requests.get(WAYBACK_CDX, params=params, headers=HEADERS, timeout=180)
     r.raise_for_status()
     return [f"{x[0]}|{x[1]}" for x in r.json()[1:]]
 
 
+def _source_of(orig: str) -> str:
+    m = re.search(r"[?&]source=([^&]+)", orig, re.I)
+    return m.group(1).lower() if m else ""
+
+
 def backfill() -> None:
-    """인터넷 아카이브에 저장된 계약가 JSON(주소별, 하루 하나)을 읽어 날짜별 값을 채움."""
+    """인터넷 아카이브에 저장된 계약가 JSON(표마다 한 달에 하나)을 읽어 날짜별 값을 채움."""
     _ensure_series()
     _save_seed()
     acc: dict[str, dict[str, float]] = {k: {} for k, *_ in ITEMS}
     t0 = time.time()
-    for s in SOURCES + [""]:  # 예전(2015~)엔 Source 없이 한 주소
-        try:
-            caps = _cdx(f"dramexchange.com/Home/HomePrice?Source={s}*" if s else "dramexchange.com/Home/HomePrice")
-        except Exception as e:
-            print(f"[반도체 계약가 백필] {s} 목록 실패: {e}", flush=True)
-            continue
-        print(f"[반도체 계약가 백필] {s}: 저장본 {len(caps)}개 {caps[0][:8] if caps else ''}~{caps[-1][:8] if caps else ''}", flush=True)
+    try:
+        caps = _cdx("dramexchange.com/Home/HomePrice*", collapse=False)
+    except Exception as e:
+        raise RuntimeError(f"아카이브 목록 실패: {e}")
+    by_src: dict[str, list[str]] = {}
+    for cap in caps:
+        by_src.setdefault(_source_of(cap.split("|", 1)[1]), []).append(cap)
+    print("[반도체 계약가 백필] 저장본: " + ", ".join(f"{k or '(없음)'} {len(v)}개 {v[0][:6]}~{v[-1][:6]}" for k, v in by_src.items()), flush=True)
+    shown_old = False
+    for src in [s.lower() for s in SOURCES] + [""]:
         seen_month: set[str] = set()
-        for cap in reversed(caps):  # 최근부터, 달마다 하나(월 발표라 충분)
+        for cap in reversed(by_src.get(src, [])):  # 최근부터, 달마다 하나(월 발표라 충분)
             ts, orig = cap.split("|", 1)
             if ts[:6] in seen_month:
                 continue
@@ -141,13 +152,19 @@ def backfill() -> None:
             data = None
             for attempt in range(3):
                 try:
-                    data = _get_json(f"https://web.archive.org/web/{ts}id_/{orig}")
+                    r = requests.get(f"https://web.archive.org/web/{ts}id_/{orig}", headers=HEADERS, timeout=60)
+                    r.raise_for_status()
+                    data = r.json()
+                    break
+                except ValueError:
+                    if not shown_old:  # JSON이 아닌 예전 형식: 모양만 한 번 로그
+                        print(f"  {ts} JSON 아님: {r.text[:300]!r}", flush=True)
+                        shown_old = True
                     break
                 except Exception as e:
                     err = e
                     time.sleep(5 * (attempt + 1))
             if data is None:
-                print(f"  {ts} 실패: {err}", flush=True)
                 continue
             if isinstance(data, dict):  # 예전 형식이면 안의 목록들을 펼침
                 data = [x for v in data.values() if isinstance(v, list) for x in v]
