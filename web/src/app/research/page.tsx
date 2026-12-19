@@ -30,7 +30,7 @@ export default async function ResearchPage({ searchParams }: PageProps<"/researc
               {run.cost_usd ? ` · Claude $${Number(run.cost_usd).toFixed(2)}` : ""}
             </span>
           ) : (
-            <span>아직 실행 기록 없음. 매주 토요일 07시(KST)에 돎(Actions → weekly-scan에서 수동 실행 가능).</span>
+            <span>아직 실행 기록 없음. 매주 토요일 04시(KST)에 돎(Actions → weekly-scan에서 수동 실행 가능).</span>
           )}
           {weeks.length > 1 && (
             <span className="ml-auto flex gap-2">
