@@ -6,6 +6,7 @@ const links = [
   { href: "/calendar", label: "일정" },
   { href: "/notes", label: "주간 노트" },
   { href: "/research", label: "AI 리서치" },
+  { href: "/analyst", label: "AI 애널리스트" },
   { href: "/portfolio", label: "포트폴리오" },
   { href: "/watchlist", label: "관심종목" },
   { href: "/macro", label: "매크로" },

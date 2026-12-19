@@ -1,13 +1,18 @@
 import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
 import { ApiError, createPartFromUri, FileState, GoogleGenAI, MediaResolution, type Part } from "@google/genai";
 import type { WatchItem } from "./db";
 
-// Gemini API(Google AI Studio 키) 사용. 기본은 Gemini 4 Argon, 한도 초과·과부하·미지원이면 Flash → Flash-Lite 순으로 다시 시도함.
-const ARGON = "gemini-4-argon";
-const MODELS = [process.env.GEMINI_MODEL || ARGON, "gemini-flash-latest", "gemini-flash-lite-latest"];
+// 리포트 최종 정리(중요)는 Claude Opus 5.5가 먼저 씀(ANTHROPIC_API_KEY 있을 때). 실패하거나 PDF가 너무 크면 Gemini로.
+// Gemini는 무료 키 기준: Gemini 4 Hydrogen → Flash(3.8) → Flash-Lite(3.5). Argon·Carbon·Neon은 유료 등급 전용이라 무료 키는 곧바로 429.
+const CLAUDE_MODEL = process.env.REPORT_CLAUDE_MODEL || "claude-opus-5-5";
+const CLAUDE_WAIT_MS = 190_000; // 이 안에 못 끝내면 남은 시간은 Gemini로
+const CLAUDE_MAX_PDF_BYTES = 22 * 1024 * 1024; // Claude 요청 한도 32MB(base64로 4/3배)
+const HYDROGEN = "gemini-4-hydrogen";
+const MODELS = [process.env.GEMINI_MODEL || HYDROGEN, "gemini-flash-latest", "gemini-flash-lite-latest"];
 // 과부하(503)는 보통 잠깐이라 모델마다 잠시 기다렸다 한 번 더 시도함
 const RETRY_WAIT_MS = [0, 4000];
-const MODEL_WAIT_MS = [120_000, 90_000]; // Argon, Flash 순서로 이만큼만 기다리고, 마지막 Flash-Lite는 남은 시간 전부
+const MODEL_WAIT_MS = [100_000, 90_000]; // Hydrogen, Flash 순서로 이만큼만 기다리고, 마지막 Flash-Lite는 남은 시간 전부
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const INLINE_MAX_BYTES = 14 * 1024 * 1024; // base64로 늘어나도 요청 한도(20MB) 안에 드는 크기
 
@@ -61,7 +66,61 @@ export function canonicalYoutube(url: string) {
   return id ? `https://www.youtube.com/watch?v=${id}` : url;
 }
 
+async function summarizeWithClaude(sources: Source[], watch: WatchItem[], waitMs: number) {
+  const client = new Anthropic({ timeout: waitMs, maxRetries: 0 });
+  const content: Anthropic.ContentBlockParam[] = sources.flatMap((s): Anthropic.ContentBlockParam[] =>
+    s.notes
+      ? [{ type: "text", text: `[영상 메모: ${s.name}]\n${s.notes}` }]
+      : [
+          { type: "text", text: `[PDF: ${s.name}]` },
+          { type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(s.pdf!).toString("base64") } },
+        ],
+  );
+  content.push({
+    type: "text",
+    text: `오늘 자료 ${sources.length}건(${sources.map((s) => s.name).join(", ")})을 한 페이지로 요약해 줘.\n\n내 관심종목:\n${watchContext(watch)}`,
+  });
+  const stream = client.beta.messages.stream({
+    model: CLAUDE_MODEL,
+    max_tokens: 32000,
+    thinking: { type: "adaptive" },
+    output_config: { effort: "medium" },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system: SYSTEM,
+    messages: [{ role: "user", content }],
+  });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === "refusal") throw new Error("Claude가 응답을 거절함");
+  const text = msg.content
+    .flatMap((b) => (b.type === "text" ? [b.text] : []))
+    .join("")
+    .trim();
+  if (!text) throw new Error(`Claude 요약이 비어 있음 (${msg.stop_reason})`);
+  return { text, model: msg.model };
+}
+
 export async function summarizeReports(sources: Source[], watch: WatchItem[]) {
+  const deadline = Date.now() + 280_000; // 서버 함수 제한(300초) 안에 끝나게
+  // 1) Claude: 영상은 미리 읽은 메모만 받을 수 있고(유튜브 주소 직접은 불가), PDF 합계가 요청 한도 안일 때
+  const pdfBytes = sources.reduce((n, s) => n + (s.pdf?.byteLength ?? 0), 0);
+  let claudeError: unknown;
+  if (process.env.ANTHROPIC_API_KEY && !sources.some((s) => s.youtube && !s.notes) && pdfBytes <= CLAUDE_MAX_PDF_BYTES) {
+    try {
+      return await summarizeWithClaude(sources, watch, CLAUDE_WAIT_MS);
+    } catch (e) {
+      claudeError = e;
+      console.error("Claude 리포트 요약 실패, Gemini로 넘김:", e);
+    }
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    if (claudeError) throw claudeError instanceof Error ? claudeError : new Error(String(claudeError));
+    throw new Error("GEMINI_API_KEY가 설정되지 않음 (Vercel 환경변수에 추가 필요)");
+  }
+  return summarizeWithGemini(sources, watch, deadline);
+}
+
+async function summarizeWithGemini(sources: Source[], watch: WatchItem[], deadline: number) {
   if (!process.env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY가 설정되지 않음 (Vercel 환경변수에 추가 필요)");
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   // 작은 PDF는 요청에 바로 담고, 큰 PDF(요청 한도 20MB를 base64로 넘기는 것)는 Gemini 파일 저장소에 올려서 참조함 (최대 50MB)
@@ -85,9 +144,7 @@ export async function summarizeReports(sources: Source[], watch: WatchItem[]) {
     text: `오늘 자료 ${sources.length}건(${sources.map((s) => s.name).join(", ")})을 한 페이지로 요약해 줘.\n\n내 관심종목:\n${watchContext(watch)}`,
   });
 
-  // 붐비는 날엔 Argon·Flash가 응답 없이 몇 분씩 붙잡고 있기도 해서, 모델마다 기다리는 시간을 정하고 넘기면 다음 모델로.
-  // 전체는 서버 함수 제한(300초) 안에 끝나게 함
-  const deadline = Date.now() + 280_000;
+  // 붐비는 날엔 Hydrogen·Flash가 응답 없이 몇 분씩 붙잡고 있기도 해서, 모델마다 기다리는 시간을 정하고 넘기면 다음 모델로.
   let lastError: unknown;
   for (const [mi, model] of MODELS.entries()) {
     for (const wait of RETRY_WAIT_MS) {
@@ -128,7 +185,6 @@ const VIDEO_PROMPT = `이 투자 영상을 나중에 다른 자료와 함께 한
 // 영상은 소리(말) 위주라 화면은 5초에 한 장, 낮은 해상도로만 봐서 처리 시간을 줄임
 // 최신 Gemini 4 Hydrogen 먼저(무료 등급 가능, Argon·Carbon·Neon은 유료 등급 전용이라 무료 키는 곧바로 429).
 // 실패하면 Flash(현재 3.8 Flash) → Flash-Lite(현재 3.5 Flash-Lite, 시험 때 2~24초) 순.
-const HYDROGEN = "gemini-4-hydrogen";
 const VIDEO_MODELS = [process.env.GEMINI_VIDEO_MODEL || HYDROGEN, "gemini-flash-latest", "gemini-flash-lite-latest"];
 const VIDEO_WAIT_MS = [110_000, 90_000]; // Hydrogen, Flash 순서로 이만큼만 기다리고 다음 모델로. Lite는 남은 시간 전부
 const VIDEO_DEADLINE_MS = 270_000; // 서버 함수 제한(300초) 안에 오류로라도 끝나게
@@ -138,7 +194,6 @@ export async function summarizeVideo(url: string) {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   const deadline = Date.now() + VIDEO_DEADLINE_MS;
   let lastError: unknown;
-  let retried = false;
   for (let mi = 0; mi < VIDEO_MODELS.length; mi++) {
     const model = VIDEO_MODELS[mi];
     const left = deadline - Date.now();
@@ -154,13 +209,7 @@ export async function summarizeVideo(url: string) {
       return text;
     } catch (e) {
       lastError = e;
-      // Hydrogen은 출시 직후라 "high demand" 503이 잦음. 시간이 남으면 잠깐 쉬고 한 번 더 시도
-      if (e instanceof ApiError && e.status === 503 && mi === 0 && !retried && deadline - Date.now() > 150_000) {
-        retried = true;
-        await sleep(5000);
-        mi--; // 같은 모델로 다시
-        continue;
-      }
+      // Hydrogen 503(혼잡)은 응답까지 30~40초 걸려서 다시 시도하지 않고 바로 다음 모델로
       if (e instanceof ApiError && [404, 429, 500, 503].includes(e.status)) continue;
       if (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError")) {
         if (mi < VIDEO_WAIT_MS.length) continue; // 오래 걸리면 다음 모델로

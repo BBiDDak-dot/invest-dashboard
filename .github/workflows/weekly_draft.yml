@@ -1,0 +1,50 @@
+name: weekly-draft
+
+# 토요일 07:00 KST: AI가 한 주 데이터를 보고 이번 주 주간 노트 초안을 채워 둠 (Gemini 판독 → Claude 초안)
+# 실제 작업은 Vercel의 /api/notes/draft가 함. 단계마다 따로 불러 서버 5분 제한을 단계별로 씀
+on:
+  schedule:
+    - cron: "0 22 * * 5" # 금 22:00 UTC = 토 07:00 KST
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "최근에 이미 채웠어도 다시 만들기"
+        type: boolean
+        default: false
+
+concurrency:
+  group: weekly-draft
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SITE_URL: ${{ vars.SITE_URL || 'https://invest-dashboard-wheat-sigma.vercel.app' }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      FORCE: ${{ inputs.force && '1' || '0' }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - name: 초안 만들기
+        run: |
+          token=$(printf 'weekly-draft:%s' "$SUPABASE_KEY" | sha256sum | cut -d' ' -f1)
+          call() {
+            code=$(curl -sS -o out.json -w '%{http_code}' --max-time 320 -X POST -H "x-draft-token: $token" "$SITE_URL/api/notes/draft?step=$1&force=$FORCE")
+            echo "step=$1 HTTP $code"; cat out.json; echo
+            [ "$code" = 200 ]
+          }
+          # 1단계(Gemini) 실패해도 2단계는 원자료로 진행
+          call brief || echo "브리프 실패 — 원자료로 초안 진행"
+          if grep -q '"skipped"' out.json; then echo "SKIPPED=1" >> "$GITHUB_ENV"; exit 0; fi
+          call draft
+          echo "NOTE_PATH=$(python3 -c 'import json;print(json.load(open("out.json")).get("url",""))')" >> "$GITHUB_ENV"
+      - name: 텔레그램 알림
+        if: always() && env.TELEGRAM_BOT_TOKEN != '' && env.SKIPPED != '1'
+        run: |
+          if [ "${{ job.status }}" = success ]; then
+            msg="🤖 이번 주 투자 노트 초안을 채워 뒀음. 읽고 고친 뒤 AI 리뷰를 받으면 됨: $SITE_URL$NOTE_PATH"
+          else
+            msg="⚠️ 주간 노트 자동 초안 실패. GitHub Actions weekly-draft 로그 확인: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
+          curl -sS -o /dev/null "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" --data-urlencode "text=$msg"

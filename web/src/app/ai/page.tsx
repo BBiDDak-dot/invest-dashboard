@@ -1,4 +1,5 @@
 import { CapexCards, CashFlowCards, FwdEpsCards, OpenRouterCards, RampCards, SemiSpotCards, TsmcCard } from "@/components/AiCycle";
+import { BondYieldCards, CdsNewsSection, ContractCards, CreditRiskCards, MemoryRevCards } from "@/components/AiCredit";
 import { ArrSection } from "@/components/ArrSection";
 import { Card } from "@/components/Card";
 import { SetupNotice } from "@/components/SetupNotice";
@@ -60,6 +61,41 @@ export default async function AiPage() {
           대만 TrendForce의 DRAMeXchange 첫 화면에 공개되는 현물(스팟) 시장 세션 평균가(달러). 현물가는 유통 시장 거래라 대형 고객 계약가보다 먼저 움직여 메모리 업황의 선행 지표로 봄.
           DRAM 칩은 매일, 모듈·GDDR·NAND 웨이퍼는 주 1회 갱신. 과거 차트는 유료 회원 전용이라 이력은 매 수집 때 쌓은 값(과거분은 인터넷 아카이브 저장본, 저장본이 없는 날은 빔).
           eTT는 검증 안 된 등급 칩이라 뺌. Source: DRAMeXchange (dramexchange.com).
+        </p>
+      </Card>
+      <Card title="AI 메모리: DRAM·NAND 고정거래가(계약가)">
+        <ContractCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          메모리 업체가 PC·서버 제조사 같은 대형 고객과 맺는 월 단위 계약 가격(세션 평균, 달러). 메모리 업체 매출에 직접 반영되는 가격이라 실적과 가장 가깝고, 현물가는 이보다 먼저 움직임.
+          무료 공개는 한 달 늦음(최신 달은 유료 회원 전용). 과거분은 인터넷 아카이브 저장본·국내 기사로 채운 값. Source: DRAMeXchange (dramexchange.com).
+        </p>
+      </Card>
+      <Card title="메모리 실적 속보: 난야·윈본드 월매출">
+        <MemoryRevCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          대만 메모리 업체는 매달 10일 전후 월매출을 공시(MOPS)해, 분기 실적을 기다리지 않고 메모리 가격·출하 흐름을 확인할 수 있음. 난야는 범용 D램 비중이 커 D램 고정거래가와 거의 같이 움직임.
+        </p>
+      </Card>
+      <Card title="AI 신용: 하이퍼스케일러·네오클라우드 부도 위험(주가 기반)">
+        <CreditRiskCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          CDS는 무료 출처가 없어 주가로 계산한 부도거리(Merton 모형, Bharath·Shumway 2008 단순화 공식)를 씀. 시가총액·주가 변동성·차입금(SEC 공시, 단기 차입+장기 차입×½, 금융리스 포함)으로
+          자산가치가 부채 아래로 떨어지기까지 표준편차 몇 개만큼 남았는지 계산. 2 아래면 위험, 1 아래면 매우 위험으로 봄. 1년 부도확률은 실제 확률이 아니라 위험 순위·추세용이고, 환산 스프레드는
+          부도확률×(1−회수율 40%)로 CDS와 단위만 맞춘 참고값. 운용리스(데이터센터 임차)는 빠져 있어 네오클라우드 위험은 실제보다 낮게 나올 수 있음. Source: SEC XBRL, Yahoo Finance.
+        </p>
+      </Card>
+      <Card title="AI 신용: 코어위브·오라클 회사채 수익률">
+        <BondYieldCards rows={rows} />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          같은 채권이 상장된 프랑크푸르트 거래소 시세(마지막 가격 기준 만기수익률)를 하루 두 번 기록. 미국 장외 체결가(FINRA TRACE)와 조금 다를 수 있고, 무료 과거 이력이 없어 2026-12부터 쌓임.
+          스프레드=수익률−만기가 가장 가까운 미 국채 금리(FRED). CDS가 오르면 보통 회사채 스프레드도 같이 벌어져, CDS를 대신해 매일 볼 수 있는 시장 가격임. Source: Deutsche Börse, FRED.
+        </p>
+      </Card>
+      <Card title="AI 신용: 보도된 CDS 프리미엄">
+        <CdsNewsSection />
+        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+          CDS(신용부도스와프)는 회사채 부도에 대비한 보험료로, 5년 만기 연 bp(100bp=1%). 시세는 유료라 Reuters·Bloomberg 등 기사에 나온 값만 날짜별로 모음(점 사이는 보도가 없는 구간).
+          값 추가는 web/src/lib/cdsNews.ts에 한 줄 넣으면 됨.
         </p>
       </Card>
       <Card title="AI 반도체: TSMC 월매출">

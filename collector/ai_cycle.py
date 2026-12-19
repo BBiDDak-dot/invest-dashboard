@@ -207,36 +207,56 @@ def collect_capex() -> None:
         _save(f"AI:{key}:TOTAL", "SEC", f"빅테크 5사 {label} 합계", "십억$", {k: v for k, v in total[key].items() if count[key][k] == n})
 
 
-# ---------- TSMC 월매출 ----------
+# ---------- 대만 월매출(TSMC·난야·윈본드) ----------
 
-def _mops_month(y: int, m: int) -> tuple[float, float] | None:
-    """(당월 매출, 전년 같은 달 매출) 천 대만달러"""
+# (종목코드, 시리즈 접두어, 이름) — 모두 상장(sii) 표에 있음. 난야·윈본드는 D램(윈본드는 NOR·NAND도) 업체라 메모리 가격을 가장 빨리 보여줌
+TW_COS = [("2330", "AI:TSMC", "TSMC"), ("2408", "AI:TWREV:2408", "난야"), ("2344", "AI:TWREV:2344", "윈본드")]
+
+
+def _mops_month(y: int, m: int) -> dict[str, tuple[float, float]] | None:
+    """{종목코드: (당월 매출, 전년 같은 달 매출)} 천 대만달러"""
     r = requests.get(MOPS_URL.format(roc=y - 1911, m=m), headers={"User-Agent": "Mozilla/5.0"}, timeout=(10, 15))
     if r.status_code != 200:
         print(f"MOPS {y}-{m:02d}: HTTP {r.status_code}", flush=True)
         return None
     r.encoding = "big5"
-    row = re.search(r"<td[^>]*>\s*2330\s*</td>(.*?)</tr>", r.text, re.S)
-    if not row:
+    out = {}
+    for code, *_ in TW_COS:
+        row = re.search(rf"<td[^>]*>\s*{code}\s*</td>(.*?)</tr>", r.text, re.S)
+        if not row:
+            continue
+        cells = [re.sub(r"<[^>]+>|&nbsp;|,|\s", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row[1], re.S)]
+        # [회사명, 당월, 전월, 전년 같은 달, 전월 대비%, 전년 대비%, 누적, 전년 누적, 누적 증감%, 비고]
+        try:
+            out[code] = (float(cells[1]), float(cells[3]))
+        except (ValueError, IndexError):
+            pass
+    if "2330" not in out:
         print(f"MOPS {y}-{m:02d}: 2330 행 없음 ({len(r.text)}자) {r.text[:150]!r}", flush=True)
         return None
-    cells = [re.sub(r"<[^>]+>|&nbsp;|,|\s", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row[1], re.S)]
-    # [회사명, 당월, 전월, 전년 같은 달, 전월 대비%, 전년 대비%, 누적, 전년 누적, 누적 증감%, 비고]
-    try:
-        return float(cells[1]), float(cells[3])
-    except (ValueError, IndexError):
-        return None
+    return out
+
+
+def _rev_id(prefix: str) -> str:
+    return f"{prefix}_REV" if prefix == "AI:TSMC" else f"{prefix}:REV"
+
+
+def _yoy_id(prefix: str) -> str:
+    return f"{prefix}_YOY" if prefix == "AI:TSMC" else f"{prefix}:YOY"
 
 
 def collect_tsmc() -> None:
-    have = {r["date"] for r in db.select("macro_observations", "select=date&series_id=eq.AI:TSMC_REV")}
+    # 회사마다 이미 받은 달. 셋 다 받은 과거 달에 닿으면 멈춤(새로 추가한 회사는 처음에 60개월 채움)
+    have = {code: {r["date"] for r in db.select("macro_observations", f"select=date&series_id=eq.{_rev_id(p)}")} for code, p, _ in TW_COS}
     today = dt.date.today()
-    rev, yoy, misses = {}, {}, 0
+    rev: dict[str, dict] = {c: {} for c, *_ in TW_COS}
+    yoy: dict[str, dict] = {c: {} for c, *_ in TW_COS}
+    misses = 0
     y, m = today.year, today.month
     for _ in range(TSMC_MONTHS):
         m, y = (m - 1, y) if m > 1 else (12, y - 1)
         key = dt.date(y, m, 1).isoformat()
-        if key in have and len(have) > 12 and key < (today - dt.timedelta(days=70)).isoformat():
+        if all(key in h and len(h) > 12 for h in have.values()) and key < (today - dt.timedelta(days=70)).isoformat():
             break  # 이미 받은 과거 달 (정정은 거의 없음)
         try:
             got = _mops_month(y, m)
@@ -249,14 +269,16 @@ def collect_tsmc() -> None:
                 break
             continue
         misses = 0
-        rev[key] = got[0] / 1e6  # 천 대만달러 → 십억 대만달러
-        if got[1]:
-            yoy[key] = (got[0] / got[1] - 1) * 100
-    if not rev and not have:
+        for code, (cur, prev) in got.items():
+            rev[code][key] = cur / 1e6  # 천 대만달러 → 십억 대만달러
+            if prev:
+                yoy[code][key] = (cur / prev - 1) * 100
+    if not rev["2330"] and not have["2330"]:
         raise RuntimeError("MOPS 월매출 표를 못 읽음")
-    _save("AI:TSMC_REV", "MOPS", "TSMC 월매출", "십억 대만달러", rev, replace=False)
-    _save("AI:TSMC_YOY", "MOPS", "TSMC 월매출 YoY", "%", yoy, replace=False)
-    print(f"TSMC 월매출 {len(rev)}개월 저장")
+    for code, prefix, name in TW_COS:
+        _save(_rev_id(prefix), "MOPS", f"{name} 월매출", "십억 대만달러", rev[code], replace=False)
+        _save(_yoy_id(prefix), "MOPS", f"{name} 월매출 YoY", "%", yoy[code], replace=False)
+        print(f"{name} 월매출 {len(rev[code])}개월 저장")
 
 
 # ---------- Ramp AI Index ----------
