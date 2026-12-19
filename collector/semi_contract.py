@@ -139,11 +139,20 @@ def backfill() -> None:
         by_src.setdefault(_source_of(cap.split("|", 1)[1]), []).append(cap)
     print("[반도체 계약가 백필] 저장본: " + ", ".join(f"{k or '(없음)'} {len(v)}개 {v[0][:6]}~{v[-1][:6]}" for k, v in by_src.items()), flush=True)
     shown_old = False
-    for src in [s.lower() for s in SOURCES] + [""]:
+    have: set[tuple[str, str]] = set()  # 이미 있는 (품목, 연월) → 다시 실행할 때 건너뜀
+    for r in db.select("macro_observations", "select=series_id,date&series_id=like.AI:CONTRACT:*&limit=10000"):
+        have.add((r["series_id"][12:], r["date"][:7].replace("-", "")))
+    src_keys = {"nationaldramcontract": ["DDR4_8G", "DDR4_16G", "SODIMM4_8"], "nationalflashcontract": ["NAND128"], "pcc": ["SSD1T"], "": ["DDR4_8G"]}
+
+    def done(src: str, ym: str) -> bool:
+        prev = f"{int(ym[:4]) - (ym[4:] == '01')}{12 if ym[4:] == '01' else int(ym[4:]) - 1:02d}"
+        return all((k, ym) in have or (k, prev) in have for k in src_keys[src])
+
+    for src in ["pcc", "nationalflashcontract", "nationaldramcontract", ""]:
         seen_month: set[str] = set()
         for cap in reversed(by_src.get(src, [])):  # 최근부터, 달마다 하나(월 발표라 충분)
             ts, orig = cap.split("|", 1)
-            if ts[:6] in seen_month:
+            if ts[:6] in seen_month or done(src, ts[:6]):
                 continue
             if time.time() - t0 > BUDGET_SEC:
                 print("[반도체 계약가 백필] 시간 예산 끝, 여기까지 저장", flush=True)
