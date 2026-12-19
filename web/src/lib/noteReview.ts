@@ -50,18 +50,28 @@ export async function briefWithGemini(note: string, digest: string, images: Img[
     ...images.flatMap((im) => [{ text: im.label }, { inlineData: { mimeType: im.mime, data: im.b64 } }]),
     { text: digest },
   ];
-  try {
-    const res = await ai.models.generateContent({
-      model: REVIEW_MODELS.brief,
-      contents: [{ role: "user", parts }],
-      config: { systemInstruction: system, abortSignal: AbortSignal.timeout(240_000) },
-    });
-    const text = res.text?.trim();
-    if (!text) throw new Error("Gemini 응답이 비어 있음");
-    return text;
-  } catch (e) {
-    throw friendly(e);
+  // Argon이 한도·과부하로 실패하면 무료 Flash 계열로 다시 시도
+  let last: unknown;
+  const plan: [string, number][] = [
+    [REVIEW_MODELS.brief, 120_000],
+    ["gemini-flash-latest", 80_000],
+    ["gemini-flash-lite-latest", 60_000],
+  ];
+  for (const [model, wait] of plan) {
+    try {
+      const res = await ai.models.generateContent({
+        model,
+        contents: [{ role: "user", parts }],
+        config: { systemInstruction: system, abortSignal: AbortSignal.timeout(wait) },
+      });
+      const text = res.text?.trim();
+      if (text) return text;
+      last = new Error("Gemini 응답이 비어 있음");
+    } catch (e) {
+      last = e;
+    }
   }
+  throw friendly(last);
 }
 
 // ---------- 2단계: Claude 신규 종목 발굴 (웹 검색) ----------
@@ -159,4 +169,51 @@ export async function finalWithClaude(input: { note: string; prevNote: string | 
 export function aiError(e: unknown): string {
   if (e instanceof Anthropic.APIError) return `Claude API 오류 (${e.status ?? "연결"}): ${e.message}`;
   return e instanceof Error ? e.message : String(e);
+}
+
+// ---------- 토요일 자동 초안: Claude가 Gemini 브리프·원자료로 주간 노트 초안을 씀 ----------
+export async function draftWithClaude(input: { brief: string | null; digest: string; prevNote: string | null; note: string }): Promise<string> {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY가 Vercel 환경변수에 없음");
+  const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
+  const system = `${COMMON}
+역할: 리서치센터장. 주말 아침에 투자자 대신 이번 주 주간 노트 초안을 미리 써 둠. 투자자는 읽고 고치기만 함.
+투자자의 지난주 노트(전략·목표 비중)를 출발점으로 삼고, 이번 주 데이터로 무엇이 바뀌었는지 중심으로 씀. 투자자 1인칭 메모처럼 짧게.
+출력은 아래 제목 그대로, 각 제목 아래는 개조식(- )으로:
+## 이번 주 시장 판단
+## 보유 종목 점검
+(종목마다 한 줄: 종목명 — 이번 주 이슈 / 투자 논리 유지·약화 / 유지·확대·축소 후보)
+## 관심종목 중 주목
+## 주간 투자전략
+## 리밸런싱 계획
+(마크다운 표: 종목 | 현재 | 제안 | 이유. 현금 포함, 합계 100%)
+## 다음 주 체크포인트
+(일정·지표·가격 조건 5개 이내)`;
+  const stream = client.beta.messages.stream({
+    model: REVIEW_MODELS.final,
+    max_tokens: 32000,
+    thinking: { type: "adaptive" },
+    output_config: { effort: "high" },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    system,
+    messages: [
+      {
+        role: "user",
+        content: [
+          `# 이번 주 노트 현재 상태 (목표 비중은 지난주 값에서 시작)\n${input.note}`,
+          `# 지난주 노트\n${input.prevNote ?? "없음"}`,
+          `# 자료 판독 브리프 (Gemini)\n${input.brief ?? "없음 — 아래 원자료로 직접 판단"}`,
+          `# 원자료\n${input.digest}`,
+        ].join("\n\n"),
+      },
+    ],
+  });
+  const msg = await stream.finalMessage();
+  if (msg.stop_reason === "refusal") throw new Error("Claude가 응답을 거절함");
+  const text = msg.content
+    .flatMap((b) => (b.type === "text" ? [b.text] : []))
+    .join("")
+    .trim();
+  if (!text) throw new Error("Claude 초안 응답이 비어 있음");
+  return text;
 }

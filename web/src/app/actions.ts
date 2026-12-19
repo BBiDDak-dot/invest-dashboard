@@ -7,7 +7,7 @@ import { AUTH_COOKIE, authToken } from "@/lib/auth";
 import { count, insert, remove, select, storage, update, type Security, type WatchItem } from "@/lib/db";
 import { writeEarningsReport, reportInput } from "@/lib/earningsReport";
 import { getCash, getEarningsTarget, getFeeRates, getPortfolio, getWatchItems } from "@/lib/queries";
-import { currentWeights, getNote, getPrevNote, mondayOf, templateBlocks, type NoteBlock, type NoteReview, type NoteTarget } from "@/lib/notes";
+import { currentWeights, ensureWeekNote, getNote, getPrevNote, type NoteBlock, type NoteReview, type NoteTarget } from "@/lib/notes";
 import { noteText, siteDigest } from "@/lib/noteContext";
 import { aiError, briefWithGemini, finalWithClaude, ideasWithClaude, noteImages, REVIEW_MODELS } from "@/lib/noteReview";
 import { kstToday } from "@/lib/format";
@@ -562,25 +562,13 @@ export async function deleteCalendarEvent(id: string): Promise<ActionState> {
 
 // ---------- 주간 투자 노트 ----------
 
-// 이번 주 노트를 열거나(있으면) 새로 만듦. 목표 비중은 현재 보유 비중으로 미리 채움
+// 이번 주 노트를 열거나(있으면) 새로 만듦
 export async function createWeeklyNote(): Promise<{ id?: number; error?: string }> {
   try {
     await requireAuth();
-    const week = mondayOf(kstToday());
-    const [exist] = await select<{ id: number }>("weekly_notes", `select=id&week_start=eq.${week}`);
-    if (exist) return { id: exist.id };
-    const [prev, pf] = await Promise.all([getPrevNote(week), getPortfolio()]);
-    const round = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10);
-    // 지난주 목표 비중이 있으면 이어 쓰고, 없으면 현재 비중
-    const targets: NoteTarget[] = prev?.targets?.length
-      ? prev.targets
-      : [
-          ...pf.holdings.map((h) => ({ ticker: h.ticker, name: h.name, market: h.market, target: round(h.weight) })),
-          { ticker: "CASH", name: "현금", market: "CASH" as const, target: round(pf.total ? (pf.cash / pf.total) * 100 : null) },
-        ];
-    const [row] = await insert<{ id: number }>("weekly_notes", { week_start: week, title: `${week} 주간 투자 노트`, blocks: templateBlocks(), targets });
+    const { id } = await ensureWeekNote();
     revalidatePath("/notes");
-    return { id: row.id };
+    return { id };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
@@ -666,7 +654,10 @@ export async function runNoteReviewFinal(
   } catch (e) {
     errs.final = aiError(e);
   }
+  const prev = (await getNote(id).catch(() => null))?.review;
   const review: NoteReview = {
+    draftBrief: prev?.draftBrief,
+    draftAt: prev?.draftAt,
     brief: brief ?? undefined,
     ideas: ideas ?? undefined,
     final,
