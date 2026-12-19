@@ -8,12 +8,12 @@ import type { NoteReview } from "@/lib/notes";
 
 const TABS = [
   { key: "final", label: "최종 리뷰", who: "Claude" },
-  { key: "ideas", label: "신규 종목 후보", who: "GPT" },
+  { key: "ideas", label: "신규 종목 후보", who: "Claude·웹 검색" },
   { key: "brief", label: "자료 판독", who: "Gemini" },
 ] as const;
 type Key = (typeof TABS)[number]["key"];
 
-// 1·2단계(Gemini 판독, GPT 종목 발굴)를 동시에 돌리고, 둘의 결과를 받아 3단계(Claude)가 최종 리뷰를 씀
+// 1·2단계(Gemini 판독, Claude 웹 검색 종목 발굴)를 동시에 돌리고, 둘의 결과를 받아 3단계(Claude)가 최종 리뷰를 씀
 export function ReviewPanel({ id, review, flush }: { id: number; review: NoteReview | null; flush: () => Promise<boolean> }) {
   const router = useRouter();
   const [tab, setTab] = useState<Key>("final");
@@ -64,14 +64,14 @@ export function ReviewPanel({ id, review, flush }: { id: number; review: NoteRev
       {steps && (
         <ul className="mb-3 space-y-0.5 text-xs text-zinc-500">
           <li>{mark[steps.brief]} 자료 판독 — Gemini (사진·사이트 데이터)</li>
-          <li>{mark[steps.ideas]} 신규 종목 발굴 — GPT (웹 검색, 2~4분)</li>
+          <li>{mark[steps.ideas]} 신규 종목 발굴 — Claude (웹 검색, 2~4분)</li>
           <li>{mark[steps.final]} 최종 리뷰 — Claude</li>
         </ul>
       )}
       {error && <p className="mb-3 text-xs text-red-600">{error}</p>}
       {!review ? (
         <p className="text-sm text-zinc-500">
-          노트를 다 쓰고 버튼을 누르면 Gemini가 사진과 사이트 데이터를 읽고, GPT가 웹을 찾아 신규 후보를 고르고, Claude가 둘을 종합해 전략·목표 비중을 검토함. 전체 3~6분.
+          노트를 다 쓰고 버튼을 누르면 Gemini가 사진과 사이트 데이터를 읽고, Claude가 웹을 검색해 신규 후보를 고른 뒤, 둘을 종합해 전략·목표 비중을 검토함. 전체 3~6분.
         </p>
       ) : (
         <>

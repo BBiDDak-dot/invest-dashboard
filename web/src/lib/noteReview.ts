@@ -1,6 +1,5 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import OpenAI from "openai";
 import { GoogleGenAI, type Part } from "@google/genai";
 import { storage } from "@/lib/db";
 import type { WeeklyNote } from "@/lib/notes";
@@ -8,11 +7,11 @@ import { friendly } from "@/lib/summarize";
 
 // 주간 노트 AI 리뷰: 역할별로 다른 회사의 최상위 모델을 씀 (사용자 결정 2026-12-19)
 //  1) 자료 판독 = Gemini 4 Argon (사진·사이트 데이터)
-//  2) 신규 종목 발굴 = OpenAI GPT-6.3 astra + 웹 검색
+//  2) 신규 종목 발굴 = Claude Opus 5.5 + 웹 검색 (OpenAI는 사용자 요청으로 뺌)
 //  3) 리뷰·최종 의견 = Claude Opus 5.5
 export const REVIEW_MODELS = {
   brief: process.env.NOTE_GEMINI_MODEL || "gemini-4-argon",
-  ideas: process.env.NOTE_OPENAI_MODEL || "gpt-6.3-astra",
+  ideas: process.env.NOTE_IDEAS_MODEL || "claude-opus-5-5",
   final: process.env.NOTE_CLAUDE_MODEL || "claude-opus-5-5",
 };
 
@@ -65,26 +64,45 @@ export async function briefWithGemini(note: string, digest: string, images: Img[
   }
 }
 
-// ---------- 2단계: GPT 신규 종목 발굴 (웹 검색) ----------
-export async function ideasWithGpt(note: string, holdingsLine: string): Promise<string> {
-  if (!process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY가 Vercel 환경변수에 없음");
-  const client = new OpenAI({ timeout: 280_000, maxRetries: 1 });
-  const instructions = `${COMMON}
+// ---------- 2단계: Claude 신규 종목 발굴 (웹 검색) ----------
+export async function ideasWithClaude(note: string, holdingsLine: string): Promise<string> {
+  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY가 Vercel 환경변수에 없음");
+  const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
+  const system = `${COMMON}
 역할: 신규 종목 발굴 애널리스트. 투자자의 이번 주 전략에 맞는 새 후보 종목을 웹 검색으로 최신 근거를 찾아 추천함.
 - 국내·미국 상장 종목 3~5개. 이미 보유·관심종목인 종목은 빼되, 비중 확대가 특히 맞는 보유 종목이 있으면 끝에 따로 1~2줄.
 - 후보마다: ### 종목명 (티커, 시장) / 전략과 맞는 이유 / 최근 근거(실적·수주·가격·업황, 날짜와 수치) / 밸류에이션 한 줄 / 핵심 리스크 / 확인할 지표
 - 근거 문장 끝에 출처 링크를 [매체](URL)로 붙임. 최근 3개월 자료 우선.
-- 마지막에 "## 전략에 대한 한 줄 의견" — 이 전략으로 놓치기 쉬운 기회 하나.`;
-  const res = await client.responses.create({
-    model: REVIEW_MODELS.ideas,
-    reasoning: { effort: "high" },
-    tools: [{ type: "web_search" }],
-    max_tool_calls: 12,
-    instructions,
-    input: `${note}\n\n# 이미 보유·관심 중인 종목 (추천에서 제외)\n${holdingsLine}`,
-  });
-  const text = res.output_text?.trim();
-  if (!text) throw new Error("GPT 응답이 비어 있음");
+- 마지막에 "## 전략에 대한 한 줄 의견" — 이 전략으로 놓치기 쉬운 기회 하나.
+- 검색 과정 설명 없이 결과만 씀.`;
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    { role: "user", content: `${note}\n\n# 이미 보유·관심 중인 종목 (추천에서 제외)\n${holdingsLine}` },
+  ];
+  let container: string | undefined;
+  const texts: string[] = [];
+  // 웹 검색 서버 루프가 길어지면 pause_turn으로 멈추므로 응답을 그대로 붙여 이어 감 (최대 3번)
+  for (let i = 0; i < 4; i++) {
+    const stream = client.beta.messages.stream({
+      model: REVIEW_MODELS.ideas,
+      max_tokens: 32000,
+      thinking: { type: "adaptive" },
+      output_config: { effort: "high" },
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 12 }],
+      ...(container ? { container } : {}),
+      system,
+      messages,
+    });
+    const msg = await stream.finalMessage();
+    if (msg.container?.id) container = msg.container.id;
+    if (msg.stop_reason === "refusal") throw new Error("Claude가 응답을 거절함");
+    texts.push(...msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])));
+    if (msg.stop_reason !== "pause_turn") break;
+    messages.push({ role: "assistant", content: msg.content });
+  }
+  const text = texts.join("").trim();
+  if (!text) throw new Error("Claude 종목 발굴 응답이 비어 있음");
   return text;
 }
 
@@ -93,13 +111,13 @@ export async function finalWithClaude(input: { note: string; prevNote: string | 
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY가 Vercel 환경변수에 없음");
   const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
   const system = `${COMMON}
-역할: 리서치센터장(CIO). 투자자의 주간 투자전략과 목표 비중을 검토하고, 자료 판독 애널리스트(Gemini)와 종목 발굴 애널리스트(GPT)의 보고를 종합해 최종 리뷰를 씀.
+역할: 리서치센터장(CIO). 투자자의 주간 투자전략과 목표 비중을 검토하고, 자료 판독 애널리스트(Gemini)와 종목 발굴 애널리스트(웹 검색)의 보고를 종합해 최종 리뷰를 씀.
 태도: 칭찬보다 허점을 먼저 찾는 레드팀. 다만 결론은 실행 가능하게.
 출력 형식(마크다운):
 ## 총평 — 3줄
 ## 전략 논리 점검 — 전제·인과·반대 시나리오의 허점, 데이터와 어긋나는 부분
 ## 목표 비중 점검 — 쏠림(종목·섹터·국가·통화), 현금, 확신도 대비 비중, 손절·매도 기준 부재. 조정 제안이 있으면 표(종목 | 노트 목표 | 제안 | 이유)
-## 신규 후보 검토 — GPT 후보마다 채택/관찰/보류와 한 줄 이유 (전략·포트폴리오와의 궁합 기준)
+## 신규 후보 검토 — 신규 후보마다 채택/관찰/보류와 한 줄 이유 (전략·포트폴리오와의 궁합 기준)
 ## 지난주 대비 — 지난주 노트가 있으면 무엇이 바뀌었고 일관성은 어떤지
 ## 이번 주 체크리스트 — 확인할 일정·지표·가격 조건 5개 이내 (- [ ] 형식)`;
   const content: Anthropic.ContentBlockParam[] = [
@@ -113,7 +131,7 @@ export async function finalWithClaude(input: { note: string; prevNote: string | 
         `# 투자자 이번 주 노트\n${input.note}`,
         input.prevNote ? `# 지난주 노트\n${input.prevNote}` : "# 지난주 노트\n없음",
         `# 자료 판독 브리프 (Gemini)\n${input.brief ?? "실패해서 없음 — 아래 원자료로 직접 판단"}`,
-        `# 신규 종목 후보 (GPT, 웹 검색)\n${input.ideas ?? "실패해서 없음"}`,
+        `# 신규 종목 후보 (웹 검색)\n${input.ideas ?? "실패해서 없음"}`,
         `# 원자료\n${input.digest}`,
       ].join("\n\n"),
     },
@@ -140,6 +158,5 @@ export async function finalWithClaude(input: { note: string; prevNote: string | 
 
 export function aiError(e: unknown): string {
   if (e instanceof Anthropic.APIError) return `Claude API 오류 (${e.status ?? "연결"}): ${e.message}`;
-  if (e instanceof OpenAI.APIError) return `OpenAI API 오류 (${e.status ?? "연결"}): ${e.message}`;
   return e instanceof Error ? e.message : String(e);
 }

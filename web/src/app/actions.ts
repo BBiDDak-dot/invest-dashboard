@@ -9,7 +9,7 @@ import { writeEarningsReport, reportInput } from "@/lib/earningsReport";
 import { getCash, getEarningsTarget, getFeeRates, getPortfolio, getWatchItems } from "@/lib/queries";
 import { currentWeights, getNote, getPrevNote, mondayOf, templateBlocks, type NoteBlock, type NoteReview, type NoteTarget } from "@/lib/notes";
 import { noteText, siteDigest } from "@/lib/noteContext";
-import { aiError, briefWithGemini, finalWithClaude, ideasWithGpt, noteImages, REVIEW_MODELS } from "@/lib/noteReview";
+import { aiError, briefWithGemini, finalWithClaude, ideasWithClaude, noteImages, REVIEW_MODELS } from "@/lib/noteReview";
 import { kstToday } from "@/lib/format";
 import { buildLedger, cashDelta, estimateFee, flowDelta, type CashFlow, type Trade } from "@/lib/trades";
 import { summarizeReports, summarizeVideo } from "@/lib/summarize";
@@ -639,7 +639,7 @@ export async function runNoteReviewStep(id: number, step: "brief" | "ideas"): Pr
       return { text: await briefWithGemini(text, digest, images) };
     }
     const held = pf.rows.map((r) => `${r.name}(${r.ticker})`).join(", ");
-    return { text: await ideasWithGpt(text, held) };
+    return { text: await ideasWithClaude(text, held) };
   } catch (e) {
     return { error: aiError(e) };
   }
