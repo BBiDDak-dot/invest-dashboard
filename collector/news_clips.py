@@ -123,8 +123,8 @@ SCHEMA = {
         "required": ["i", "category", "industry", "score", "what", "title_ko", "companies"],
     },
 }
-# Gemini 4 Argon 먼저, 한도 초과·미지원이면 Lite(무료 한도 여유가 큼) → Flash
-MODELS = [os.environ.get("GEMINI_MODEL") or "gemini-4-argon", "gemini-flash-lite-latest", "gemini-flash-latest"]
+# 무료 키: Lite(한도 여유 큼) → Flash. Hydrogen은 무료 등급에서 혼잡 503(30~40초)이 잦아 대량 수집엔 안 씀
+MODELS = [os.environ.get("GEMINI_MODEL") or "gemini-flash-lite-latest", "gemini-flash-latest"]
 BATCH = 80  # 호출 수를 줄여 무료 한도 아끼기
 
 
