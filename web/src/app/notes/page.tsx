@@ -18,7 +18,7 @@ export default async function NotesPage() {
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <NewNoteButton />
           <span className="text-xs text-zinc-500">
-            주말에 이번 주 전략·목표 비중을 쓰고 AI 리뷰를 받음. 자료 판독 Gemini · 종목 발굴(웹 검색)·최종 리뷰 Claude.
+            매주 토요일 07시에 AI가 한 주 데이터를 보고 이번 주 노트 초안을 채워 둠(텔레그램 알림). 읽고 고친 뒤 AI 리뷰를 받음. 자료 판독 Gemini · 종목 발굴(웹 검색)·최종 리뷰 Claude.
           </span>
         </div>
         {rows.length === 0 ? (
@@ -31,7 +31,10 @@ export default async function NotesPage() {
                   <span className="mr-2 text-zinc-400 tabular-nums">{r.week_start}</span>
                   {r.title}
                 </Link>
-                <span className={`shrink-0 text-xs ${r.review?.final ? "text-emerald-600" : "text-zinc-400"}`}>{r.review?.final ? "리뷰 완료" : "리뷰 전"}</span>
+                <span className={`shrink-0 text-xs ${r.review?.final ? "text-emerald-600" : "text-zinc-400"}`}>
+                  {r.review?.draftAt && "🤖 초안 · "}
+                  {r.review?.final ? "리뷰 완료" : "리뷰 전"}
+                </span>
               </li>
             ))}
           </ul>

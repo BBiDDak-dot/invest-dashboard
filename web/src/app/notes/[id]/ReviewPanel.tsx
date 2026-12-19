@@ -10,14 +10,15 @@ const TABS = [
   { key: "final", label: "최종 리뷰", who: "Claude" },
   { key: "ideas", label: "신규 종목 후보", who: "Claude·웹 검색" },
   { key: "brief", label: "자료 판독", who: "Gemini" },
+  { key: "draftBrief", label: "주말 자동 판독", who: "Gemini" },
 ] as const;
 type Key = (typeof TABS)[number]["key"];
 
 // 1·2단계(Gemini 판독, Claude 웹 검색 종목 발굴)를 동시에 돌리고, 둘의 결과를 받아 3단계(Claude)가 최종 리뷰를 씀
 export function ReviewPanel({ id, review, flush }: { id: number; review: NoteReview | null; flush: () => Promise<boolean> }) {
   const router = useRouter();
-  const [tab, setTab] = useState<Key>("final");
-  const [steps, setSteps] = useState<Record<Key, "wait" | "run" | "done" | "fail"> | null>(null);
+  const [tab, setTab] = useState<Key>(review?.final || !review?.draftBrief ? "final" : "draftBrief");
+  const [steps, setSteps] = useState<Record<"brief" | "ideas" | "final", "wait" | "run" | "done" | "fail"> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = steps != null && Object.values(steps).some((s) => s === "run" || s === "wait");
 
@@ -45,7 +46,9 @@ export function ReviewPanel({ id, review, flush }: { id: number; review: NoteRev
   }
 
   const text = review?.[tab];
-  const err = review?.errors?.[tab];
+  const err = tab === "draftBrief" ? review?.draftError : review?.errors?.[tab];
+  const tabs = TABS.filter((t) => t.key !== "draftBrief" || review?.draftBrief);
+  const hasReview = review?.final || review?.brief || review?.ideas || review?.errors;
   const mark = { wait: "○", run: "…", done: "✓", fail: "✕" };
 
   return (
@@ -58,7 +61,7 @@ export function ReviewPanel({ id, review, flush }: { id: number; review: NoteRev
           disabled={busy}
           className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
         >
-          {busy ? "리뷰 받는 중…" : review ? "리뷰 다시 받기" : "AI 리뷰 받기"}
+          {busy ? "리뷰 받는 중…" : hasReview ? "리뷰 다시 받기" : "AI 리뷰 받기"}
         </button>
       </div>
       {steps && (
@@ -69,14 +72,20 @@ export function ReviewPanel({ id, review, flush }: { id: number; review: NoteRev
         </ul>
       )}
       {error && <p className="mb-3 text-xs text-red-600">{error}</p>}
-      {!review ? (
+      {review?.draftAt && (
+        <p className="mb-3 text-xs text-zinc-500">
+          🤖 토요일 자동 초안을 노트에 채움 ({new Date(review.draftAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}). 고친 뒤 리뷰를 받으면 됨.
+        </p>
+      )}
+      {review?.draftError && !review.draftAt && <p className="mb-3 text-xs text-red-600">자동 초안 실패: {review.draftError}</p>}
+      {!hasReview && !review?.draftBrief ? (
         <p className="text-sm text-zinc-500">
           노트를 다 쓰고 버튼을 누르면 Gemini가 사진과 사이트 데이터를 읽고, Claude가 웹을 검색해 신규 후보를 고른 뒤, 둘을 종합해 전략·목표 비중을 검토함. 전체 3~6분.
         </p>
       ) : (
         <>
           <div className="mb-3 flex gap-1 overflow-x-auto border-b border-zinc-200 text-sm dark:border-zinc-800">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.key}
                 type="button"
@@ -95,7 +104,7 @@ export function ReviewPanel({ id, review, flush }: { id: number; review: NoteRev
             <p className="text-sm text-red-600">{err ?? "결과 없음"}</p>
           )}
           <p className="mt-4 text-xs text-zinc-400">
-            {review.at && new Date(review.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} · {review.models?.[tab]}
+            {review?.at && new Date(review.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} · {tab === "draftBrief" ? "Gemini" : review?.models?.[tab]}
           </p>
         </>
       )}
