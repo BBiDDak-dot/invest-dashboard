@@ -126,9 +126,11 @@ const VIDEO_PROMPT = `이 투자 영상을 나중에 다른 자료와 함께 한
 - 리스크·반대 논리
 영상에 없는 내용은 쓰지 않음.`;
 // 영상은 소리(말) 위주라 화면은 5초에 한 장, 낮은 해상도로만 봐서 처리 시간을 줄임
-// Argon 먼저. 실패하면 Lite(시험 때 7~24초) → Flash(붐비면 3분 넘게 걸리기도 함)
-const VIDEO_MODELS = [ARGON, "gemini-flash-lite-latest", "gemini-flash-latest"];
-const VIDEO_WAIT_MS = [120_000]; // Argon은 이만큼만 기다리고 다음 모델로
+// 최신 Gemini 4 Hydrogen 먼저(무료 등급 가능, Argon·Carbon·Neon은 유료 등급 전용이라 무료 키는 곧바로 429).
+// 실패하면 Flash(현재 3.8 Flash) → Flash-Lite(현재 3.5 Flash-Lite, 시험 때 2~24초) 순.
+const HYDROGEN = "gemini-4-hydrogen";
+const VIDEO_MODELS = [process.env.GEMINI_VIDEO_MODEL || HYDROGEN, "gemini-flash-latest", "gemini-flash-lite-latest"];
+const VIDEO_WAIT_MS = [110_000, 90_000]; // Hydrogen, Flash 순서로 이만큼만 기다리고 다음 모델로. Lite는 남은 시간 전부
 const VIDEO_DEADLINE_MS = 270_000; // 서버 함수 제한(300초) 안에 오류로라도 끝나게
 
 export async function summarizeVideo(url: string) {
@@ -136,7 +138,9 @@ export async function summarizeVideo(url: string) {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   const deadline = Date.now() + VIDEO_DEADLINE_MS;
   let lastError: unknown;
-  for (const [mi, model] of VIDEO_MODELS.entries()) {
+  let retried = false;
+  for (let mi = 0; mi < VIDEO_MODELS.length; mi++) {
+    const model = VIDEO_MODELS[mi];
     const left = deadline - Date.now();
     if (left < 20_000) break;
     try {
@@ -150,9 +154,16 @@ export async function summarizeVideo(url: string) {
       return text;
     } catch (e) {
       lastError = e;
+      // Hydrogen은 출시 직후라 "high demand" 503이 잦음. 시간이 남으면 잠깐 쉬고 한 번 더 시도
+      if (e instanceof ApiError && e.status === 503 && mi === 0 && !retried && deadline - Date.now() > 150_000) {
+        retried = true;
+        await sleep(5000);
+        mi--; // 같은 모델로 다시
+        continue;
+      }
       if (e instanceof ApiError && [404, 429, 500, 503].includes(e.status)) continue;
       if (e instanceof Error && (e.name === "AbortError" || e.name === "TimeoutError")) {
-        if (mi < VIDEO_WAIT_MS.length) continue; // Argon이 오래 걸리면 Lite로
+        if (mi < VIDEO_WAIT_MS.length) continue; // 오래 걸리면 다음 모델로
         break;
       }
       throw friendly(e);
