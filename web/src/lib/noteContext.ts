@@ -16,6 +16,7 @@ import {
   getStockFlows,
 } from "@/lib/queries";
 import { kstToday } from "@/lib/format";
+import { getEvents, getScan } from "@/lib/research";
 import type { NoteBlock, NoteTarget, WeeklyNote } from "@/lib/notes";
 
 const n1 = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? "-" : v.toLocaleString("en-US", { maximumFractionDigits: d }));
@@ -140,6 +141,18 @@ export async function siteDigest(): Promise<string> {
   if (reports.length) {
     out.push(`\n## 최근 증권사 리포트·유튜브 요약 (사이트에서 요약한 것)`);
     for (const r of reports) out.push(`### ${r.report_date} ${r.title ?? ""}\n${r.summary.replace(/```chart[\s\S]*?```/g, "").slice(0, 2500)}`);
+  }
+  // AI 리서치: 이번 주 전수 스캔 상위 20, 최근 1주 이벤트 딥다이브
+  const [scan, events] = await Promise.all([safe(getScan(), null), safe(getEvents(30), [])]);
+  const top = (scan?.rows ?? []).filter((r) => r.rank).sort((a, b) => a.rank! - b.rank!);
+  if (top.length) {
+    out.push(`\n## 주간 종목 전수 스캔 상위 20 (${scan!.run?.week_start} 주, 관심종목 밖 신규 후보)`);
+    for (const r of top) out.push(`- ${r.rank}. ${r.name}(${r.ticker}, ${r.market}) ${r.claude_score ?? r.gemini_score}점 ${r.verdict ?? ""}: ${r.line ?? r.gemini_reason ?? ""}`);
+  }
+  const recentEvents = events.filter((e) => e.date >= daysAgo(7));
+  if (recentEvents.length) {
+    out.push(`\n## 최근 1주 이벤트 딥다이브 (보유·관심종목)`);
+    for (const e of recentEvents) out.push(`- ${e.date} ${e.name} [${e.kind}] 영향 ${e.impact ?? "-"}·중요도 ${e.severity ?? "-"}·${e.action ?? ""}: ${e.headline ?? e.trigger ?? ""}`);
   }
   if (calendar.rows.length) {
     out.push(`\n## 앞으로 10일 일정`);

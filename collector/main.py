@@ -23,6 +23,8 @@ import hormuz
 import stock_flows
 import us_earnings
 import cpi_consensus
+import deepdive
+import stock_scan
 import macro
 import macro_check
 import news_clips
@@ -42,9 +44,9 @@ SAMPLE_WATCHLIST = [
 ]
 
 
-ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검", "수출 잠정치 점검", "반도체 현물가 백필", "심리 지표", "반도체 EPS 점검", "컨콜 후기 점검", "빅테크 현금흐름", "Gemini 영상 점검"}  # 정기 수집에선 빼고 only로 부를 때만 실행
+ON_DEMAND = {"지표 점검", "공포탐욕 비교", "수출 품목 점검", "수출 잠정치 점검", "반도체 현물가 백필", "심리 지표", "반도체 EPS 점검", "컨콜 후기 점검", "빅테크 현금흐름", "Gemini 영상 점검", "종목 전수 스캔"}  # 정기 수집에선 빼고 only로 부를 때만 실행
 # 자주 도는 가벼운 수집(--group fast, 1시간마다): 장중에 새로 생기는 것만. 나머지는 하루 두 번 전체 수집 때
-FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑", "OpenRouter 토큰", "반도체 현물가", "반도체 Fwd EPS"}
+FAST = {"시세", "공시", "실적 스크리닝", "순자산 기록", "산업 클리핑", "OpenRouter 토큰", "반도체 현물가", "반도체 Fwd EPS", "이벤트 딥다이브"}
 # 수급은 장 마감 뒤(16시 KST~) 빠른 수집에도 넣음: 전체 수집 예약이 GitHub에서 빠져도 그날 수급이 들어오게
 FAST_AFTER_CLOSE = {"수급", "종목 수급"}
 
@@ -95,6 +97,8 @@ def main() -> None:
         ("산업 클리핑", news_clips.collect),
         ("일정", calendar_events.collect),
         ("컨콜 후기", lambda: call_notes.collect(force=bool(only))),  # 반도체·소부장 컨콜·주총 후기(전체 수집 때만)
+        ("이벤트 딥다이브", deepdive.collect),  # 시세·공시 다음에: 보유·관심종목 실적·큰 공시·급등락 원인 조사(Gemini)+판단(Claude)
+        ("종목 전수 스캔", stock_scan.collect),  # 주 1회(scan.yml): 전 종목 Gemini 채점 → 상위 30 Claude 최종 평가
         ("PDF 정리", cleanup.collect),
         ("지표 점검", macro_check.collect),  # 시험용: only="지표 점검"으로 실행
         ("Gemini 영상 점검", gemini_probe.collect),  # 시험용: 키로 쓸 수 있는 모델·유튜브 읽기 점검

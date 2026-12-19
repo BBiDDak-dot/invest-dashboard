@@ -4,3 +4,4 @@ beautifulsoup4>=4.12
 pypdf>=4.0
 openpyxl>=3.1
 reportlab>=4.2
+anthropic>=2.23

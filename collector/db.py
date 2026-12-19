@@ -56,3 +56,14 @@ def update(table: str, query: str, patch: dict) -> None:
         return
     r = requests.patch(f"{URL}/rest/v1/{table}?{query}", headers=_headers(), data=json.dumps(patch, ensure_ascii=False).encode(), timeout=30)
     r.raise_for_status()
+
+
+def select_all(table: str, query: str = "select=*") -> list[dict]:
+    """PostgREST는 한 번에 최대 1000행이라 나눠서 끝까지 읽음"""
+    rows: list[dict] = []
+    for offset in range(0, 200_000, 1000):
+        page = select(table, f"{query}&limit=1000&offset={offset}")
+        rows += page
+        if len(page) < 1000:
+            break
+    return rows
