@@ -37,6 +37,7 @@ import semi_eps
 import semi_contract
 import semi_spot
 import valuation
+import buffett
 import sentiment
 import snapshot
 
@@ -87,6 +88,7 @@ def main() -> None:
         ("수급", lambda: flows.collect(start)),
         ("종목 수급", stock_flows.collect),
         ("지수 밸류에이션", valuation.collect),
+        ("버핏지수", buffett.collect),  # 시총/GDP (미국 Wilshire 5000, 한국 KOSPI+KOSDAQ)
         ("AI 지표", ai_cycle.collect),
         ("OpenRouter 토큰", ai_cycle.collect_openrouter_if_new),
         ("빅테크 현금흐름", ai_cycle.collect_capex),  # 시험용: CAPEX·OCF만 (정기 수집은 AI 지표에 포함)  # 빠른 수집 때만 (전체 수집은 AI 지표에 포함)

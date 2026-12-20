@@ -53,6 +53,33 @@ const tpbr: Meaning = {
   threshold: { pct: 3 },
 };
 
+// 장기 평균·표준편차. 3년 이전은 주별, 최근은 일별로 저장돼 있어 주마다 한 값만 써서 최근에 치우치지 않게 함
+export function weeklyStats(history: MacroObservation[]): { avg: number; sd: number; n: number } | null {
+  const byWeek = new Map<number, number>();
+  for (const h of history) if (h.value !== null) byWeek.set(Math.floor(new Date(h.date).getTime() / (7 * 86400_000)), h.value);
+  const vals = [...byWeek.values()];
+  if (vals.length < 50) return null;
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const sd = Math.sqrt(vals.reduce((a, b) => a + (b - avg) ** 2, 0) / vals.length);
+  return { avg, sd, n: vals.length };
+}
+
+// 버핏지수: 지금 값이 그 나라 자체 장기 평균에서 얼마나 떨어졌는지로 수준 판단 (나라마다 평균 수준이 크게 달라 고정 기준값을 안 씀)
+const buffettLevel = (v: number, history: MacroObservation[]) => {
+  const st = weeklyStats(history);
+  if (!st) return null;
+  const z = (v - st.avg) / st.sd;
+  const base = `${history[0].date.slice(0, 4)}년 이후 평균 ${st.avg.toFixed(0)}% 대비 ${z >= 0 ? "+" : ""}${z.toFixed(1)}σ`;
+  return z >= 2 ? `${base}: 역사적 고평가 구간` : z >= 1 ? `${base}: 평균보다 비싼 편` : z <= -1 ? `${base}: 평균보다 싼 편, 장기 매수 매력` : `${base}: 평균 부근`;
+};
+
+const buffett: Meaning = {
+  up: "경제 규모(GDP)보다 주식시장이 빨리 커짐 → 전체 시장이 비싸짐. 단 기업 해외 매출·이익률이 커지면 구조적으로 높아질 수 있음",
+  down: "주가 하락 또는 GDP 성장 → 시장 전체가 싸짐. 장기 평균 아래로 내려가면 역사적으로 좋은 매수 시점이었던 경우가 많음",
+  threshold: { pct: 5 },
+  level: buffettLevel,
+};
+
 const dryBulk: Meaning = {
   up: "철광석·석탄·곡물 물동량 증가 또는 선복 부족 → 벌크 해운주 유리, 중국 원자재 수요 회복 신호로 읽히기도 함",
   down: "원자재 물동량 둔화 또는 선박 공급 과잉 → 벌크 해운주 부담. 급락은 중국 경기 둔화 신호일 수 있음",
@@ -203,6 +230,8 @@ const MEANINGS: Record<string, Meaning> = {
   "VAL:KOSPI_TPBR": tpbr,
   "VAL:KOSDAQ_TPBR": tpbr,
   "VAL:SPX_TPBR": tpbr,
+  "VAL:BUFFETT_US": buffett,
+  "VAL:BUFFETT_KR": buffett,
 };
 
 export type Trend = {

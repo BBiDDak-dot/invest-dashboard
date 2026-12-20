@@ -149,6 +149,9 @@ const MACRO_ORDER = [
   "MDD:NASDAQ",
   "MDD:KOSPI",
   "MDD:KOSDAQ",
+  // 버핏지수(시총/GDP) 미국 | 한국을 맨 위에
+  "VAL:BUFFETT_US",
+  "VAL:BUFFETT_KR",
   // 지수마다 Fwd·Trailing을 나란히 (2열이라 한 줄에 Fwd | Trailing)
   "VAL:KOSPI_FPER",
   "VAL:KOSPI_TPER",
@@ -191,6 +194,9 @@ export const isExport = (id: string) => /^EXPP?:/.test(id);
 export const isEconomic = (id: string) => !isAi(id) && !isExport(id) && !isSentiment(id) && !isCredit(id) && !isMdd(id) && !isValuation(id) && !isOil(id) && !isCurve(id) && !isShip(id) && !isHormuz(id);
 export const isFearGreed = (id: string) => /^(CNN|FG):/.test(id);
 
+// 장기 평균과 비교해야 의미 있는 지표는 20년치 (3년 이전은 주별로 저장돼 있음)
+const LONG_SERIES = new Set(["VAL:BUFFETT_US", "VAL:BUFFETT_KR"]);
+
 export async function getMacro(days = 365 * 3): Promise<MacroRow[]> {
   const series = await select<MacroSeries>("macro_series", "select=*&series_id=not.like.AI:*&series_id=not.like.EXP:*&series_id=not.like.EXPP:*&" + GAS_FILTER);
   const rank = (id: string) => (MACRO_ORDER.indexOf(id) + 1 || 99);
@@ -199,7 +205,7 @@ export async function getMacro(days = 365 * 3): Promise<MacroRow[]> {
     series.map(async (s) => {
       const history = await selectAll<MacroObservation>(
         "macro_observations",
-        `select=series_id,date,value&series_id=eq.${encodeURIComponent(s.series_id)}&date=gte.${daysAgo(days)}&order=date`,
+        `select=series_id,date,value&series_id=eq.${encodeURIComponent(s.series_id)}&date=gte.${daysAgo(LONG_SERIES.has(s.series_id) ? 365 * 20 + 7 : days)}&order=date`,
       );
       return { ...s, history };
     }),
