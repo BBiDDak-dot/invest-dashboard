@@ -2,7 +2,7 @@ import { num } from "@/lib/format";
 import { isFearGreed, type MacroRow } from "@/lib/queries";
 import { Empty } from "./Card";
 import { LineChart, type ChartSeries } from "./LineChart";
-import { getTrend } from "@/lib/trend";
+import { getTrend, weeklyStats } from "@/lib/trend";
 import { TrendNote } from "./TrendNote";
 import { BarChart } from "./BarChart";
 
@@ -134,6 +134,16 @@ const xLabels = (s: MacroRow) => s.history.map((h) => (QUARTERLY(s.series_id) ? 
 
 // 실제 값 + (있으면) 발표 전 시장 예상치 점선. 예상치만 있는 다음 달(미발표)도 x축에 넣음
 function chartData(s: MacroRow) {
+  // 버핏지수는 장기 평균선을 같이 그림
+  const st = s.series_id.startsWith("VAL:BUFFETT_") ? weeklyStats(s.history) : null;
+  if (st)
+    return {
+      labels: xLabels(s),
+      series: [
+        { name: s.name, color: "var(--series-1)", values: s.history.map((h) => h.value) },
+        { name: `${s.history[0].date.slice(0, 4)}년~ 평균`, color: "var(--series-2)", values: s.history.map(() => Math.round(st.avg)), dashed: true },
+      ],
+    };
   if (!s.expected?.length && !s.forecast?.length)
     return { labels: xLabels(s), series: [{ name: s.name, color: "var(--series-1)", values: s.history.map((h) => h.value) }] };
   const start = s.history[0]?.date ?? "";
