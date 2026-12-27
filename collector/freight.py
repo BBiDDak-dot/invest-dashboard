@@ -197,15 +197,3 @@ def collect() -> None:
         failed.append(fid)
     if failed:
         raise RuntimeError(f"해운 운임 실패: {', '.join(failed)}")
-
-
-def probe() -> None:
-    r = requests.get("https://stock-marketdata.com/time-series/charts/commodity-container-scfi-index.html", headers=UA, timeout=60)
-    t = r.text
-    print("SCFI 페이지", r.status_code, len(t), r.url)
-    print(t[:800])
-    for p in (r"plotly", r"newPlot", r"\"x\"\s*:", r"bdata", r"<script[^>]+src=\"[^\"]+\"", r"<iframe[^>]+"):
-        ms = list(re.finditer(p, t, re.I))
-        print(f"[{p}] {len(ms)}개")
-        for m in ms[:4]:
-            print("   ", repr(t[max(0, m.start() - 200): m.end() + 300]))
