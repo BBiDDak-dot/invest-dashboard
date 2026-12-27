@@ -131,16 +131,33 @@ def probe() -> None:
         except Exception as e:
             print(f"\n===== {label} 실패: {e}")
 
-    show("KOBC timeseries", "https://kobc.or.kr/ebz/shippinginfo/timeseries/gridList.do?mId=0304000000",
-         pats=(r"<form", r"\.do[\"'?]", r"ajax", r"<input[^>]*date", r"excel|download"), n=500)
-    show("KOBC kcci", "https://kobc.or.kr/ebz/shippinginfo/kcci/gridList.do?mId=0304000000", pats=(r"<form", r"ajax", r"\.do[\"'?]"), n=300)
-    show("sm sitemap", "https://stock-marketdata.com/sitemap.xml", pats=(r"[^<]*(air|fax|bai|kcci|tac)[^<]*",), n=300)
-    show("freightos FAX", "https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/",
-         pats=(r"https?://[^\"' ]*api[^\"' ]*", r"admin-ajax", r"FAX[A-Z0-9]{0,6}\"?\s*[:,]"), n=300)
-    show("fbx api FAX", "https://fbx.freightos.com/api/lane/FAX", n=800)
-    show("tacindex", "https://www.tacindex.com/", pats=(r"BAI0?0", r"api"), n=300)
-    show("baltic home", "https://www.balticexchange.com/en/index.html", pats=(r"BAI", r"indices"), n=300)
-    show("eastmoney 航空", EM, params={"reportName": "RPT_INDUSTRY_INDEX", "columns": "INDICATOR_ID,INDICATOR_NAME,REPORT_DATE,INDICATOR_VALUE",
-         "pageSize": "50", "filter": '(INDICATOR_NAME like "%航空%")', "source": "WEB", "client": "WEB"}, n=3000)
-    show("eastmoney 运价", EM, params={"reportName": "RPT_INDUSTRY_INDEX", "columns": "INDICATOR_ID,INDICATOR_NAME",
-         "pageSize": "100", "filter": '(INDICATOR_NAME like "%指数%")(REPORT_DATE>\'2026-12-01\')', "source": "WEB", "client": "WEB"}, n=6000)
+    try:
+        r = requests.post("https://kobc.or.kr/ebz/shippinginfo/timeseries/gridList.do?mId=0304000000", headers=UA, timeout=60,
+                          data={"sDay": "2022-11-01", "eDay": dt.date.today().isoformat()})
+        t = r.text
+        i = t.index('class="TbCommon"')
+        tb = t[i: t.index("</table>", i)]
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tb, re.S)
+        print(f"\n===== KOBC POST {r.status_code} 표 {len(rows)}줄")
+        for row in rows[:4] + rows[-2:]:
+            print([re.sub(r"<[^>]+>|\s+", " ", c).strip() for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S)])
+    except Exception as e:
+        print("KOBC POST 실패", e)
+    try:
+        t = requests.get("https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/", headers=UA, timeout=40).text
+        i = t.find("Loading market data")
+        print("\n===== freightos 주변", repr(t[max(0, i - 1500): i + 1500]))
+        srcs = sorted(set(re.findall(r'src="([^"]+\.js[^"]*)"', t)))
+        print("JS", [x for x in srcs if re.search(r"terminal|market|chart|fbx|fax|index|data", x, re.I)])
+        for src in srcs:
+            if not re.search(r"terminal|market|fbx|fax|chart", src, re.I):
+                continue
+            js = requests.get(src, headers=UA, timeout=40).text
+            urls = sorted(set(re.findall(r"https?://[A-Za-z0-9./_\-?=&{}$]+", js)))
+            print(" -", src, len(js), [u for u in urls if not u.startswith("http://www.w3")][:40])
+            for m in list(re.finditer(r"fetch\(|axios|\.ajax\(|/api/|wp-json", js))[:10]:
+                print("    ", repr(js[max(0, m.start() - 150): m.end() + 250]))
+    except Exception as e:
+        print("freightos 실패", e)
+    show("eastmoney 목록", EM, params={"reportName": "RPT_INDUSTRY_INDEX", "columns": "INDICATOR_ID,INDICATOR_NAME",
+         "pageSize": "500", "filter": "(REPORT_DATE>'2026-12-10')", "source": "WEB", "client": "WEB"}, n=20000)
