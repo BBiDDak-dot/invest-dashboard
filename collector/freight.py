@@ -131,20 +131,21 @@ def probe() -> None:
         except Exception as e:
             print(f"\n===== {label} 실패: {e}")
 
-    try:
-        ses = requests.Session()
-        t = ses.get("https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/", headers=UA, timeout=40).text
-        nonce = re.search(r'var freightos_ajax = \{[^}]*"nonce":"([^"]+)"', t).group(1)
-        print("nonce", nonce)
-        for m in list(re.finditer(r'data-(origin|destination|index|lane)[a-z-]*="[^"]*"', t))[:20]:
-            print("  attr", m.group(0))
-        js = ses.get(re.search(r'src="([^"]+fr-product-intro/frontend\.js[^"]*)"', t).group(1), headers=UA, timeout=40).text
-        k = js.find("freightos_get_fax_data")
-        print("JS 앞", js[max(0, k - 2500): k])
-        for body in ({"action": "freightos_get_fax_global_data", "index": "FAX"}, {"action": "freightos_get_ticker_data"},
-                     {"action": "freightos_get_fax_data", "origins": "CN", "destinations": "NA"},
-                     {"action": "freightos_get_fbx_data", "index": "FBX"}):
-            r = ses.post("https://www.freightos.com/wp-admin/admin-ajax.php", headers={**UA, "Referer": "https://www.freightos.com/"}, timeout=40, data={**body, "nonce": nonce})
-            print(f"\n===== {body} {r.status_code} {len(r.text)}자\n{r.text[:2500]}\n... {r.text[-600:]}")
-    except Exception as e:
-        print("freightos 실패", e)
+    ses = requests.Session()
+    for slug in ("fax-greater-china-asia-to-north-america", "fax-greater-china-asia-to-europe"):
+        try:
+            t = ses.get(f"https://www.freightos.com/enterprise/terminal/{slug}/", headers=UA, timeout=40).text
+            print(f"\n===== {slug}")
+            for m in list(re.finditer(r'data-fax[a-z-]*="[^"]*"|data-chart[a-z-]*="[^"]{0,200}', t))[:20]:
+                print("  attr", m.group(0))
+            for m in list(re.finditer(r"indexDate", t))[:3]:
+                print("  emb", repr(t[max(0, m.start() - 300): m.start() + 300]))
+            print("  개수 indexDate", t.count("indexDate"), "weightBreak", t.count("weightBreak"))
+            nonce = re.search(r'var freightos_ajax = \{[^}]*"nonce":"([^"]+)"', t).group(1)
+            o = re.search(r'data-fax-origins="([^"]*)"', t); d = re.search(r'data-fax-destinations="([^"]*)"', t)
+            if o and d:
+                r = ses.post("https://www.freightos.com/wp-admin/admin-ajax.php", headers={**UA, "Referer": "https://www.freightos.com/"}, timeout=40,
+                             data={"action": "freightos_get_fax_data", "origins": o.group(1), "destinations": d.group(1), "nonce": nonce})
+                print(f"  route {r.status_code} {len(r.text)}자 {r.text[:1500]}")
+        except Exception as e:
+            print(slug, "실패", e)
