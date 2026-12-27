@@ -22,7 +22,8 @@ EIA_ROWS = [
     ("HORMUZ:EIA_WORLD", "strait of malacca", ("world", "supply"), "mb/d", "세계 석유 공급량 (EIA, 분기)"),
 ]
 SERIES_IDS = [s for s, *_ in EIA_ROWS]
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
+# eia.gov(Akamai)는 2026-12-25부터 데이터센터 IP에서 브라우저 흉내 UA를 403으로 막음. 기본 python-requests UA는 통과함
+UA: dict[str, str] = {}
 
 
 def _quarter_date(q: str) -> str | None:

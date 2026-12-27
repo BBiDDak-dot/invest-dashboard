@@ -21,7 +21,8 @@ from bs4 import BeautifulSoup
 
 import db
 
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
+# eia.gov(Akamai)는 2026-12-25부터 데이터센터 IP에서 브라우저 흉내 UA를 403으로 막음. 기본 python-requests UA는 통과함
+UA: dict[str, str] = {}
 DNAV = "https://www.eia.gov/dnav"
 SINCE = "2015-01-01"  # 장기 흐름을 보는 지표라 2015년부터 (재고는 5년 평균 계산에 필요)
 
