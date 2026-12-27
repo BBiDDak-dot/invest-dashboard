@@ -28,15 +28,20 @@ function order(a: Trade, b: Trade) {
   return rank(a) - rank(b) || a.trade_date.localeCompare(b.trade_date) || a.id - b.id;
 }
 
+// 미국 종목은 원화 매입단가(매수 때 환율 적용)도 따로 쌓아, 원화 실현손익에 환차손익이 들어가게 함.
+// 매수 환율을 모르는 물량(기초 잔고, 환율 없이 적은 매수)이 섞이면 원화 단가는 모름(null) → 그 종목은 매도일 환율로만 환산.
+type Book = Position & { avgKrw: number | null };
+
 export function buildLedger(trades: Trade[], currentFx: number | null = null) {
-  const positions = new Map<string, Position>();
+  const books = new Map<string, Book>();
   const realized = new Map<number, Realized>();
   let error: string | null = null;
   for (const t of [...trades].sort(order)) {
-    const p = positions.get(t.ticker) ?? { quantity: 0, avgPrice: null };
+    const p = books.get(t.ticker) ?? { quantity: 0, avgPrice: null, avgKrw: null };
     const q = Number(t.quantity);
     const price = Number(t.price);
     const fee = Number(t.fee ?? 0);
+    const us = t.market === "US";
     if (t.side === "sell") {
       if (q > p.quantity + EPS) {
         error ??= `${t.name} ${t.trade_date} 매도 ${q}주가 그때 보유수량 ${p.quantity}주보다 많음`;
@@ -44,21 +49,31 @@ export function buildLedger(trades: Trade[], currentFx: number | null = null) {
       }
       const avg = p.avgPrice ?? 0;
       const pnl = (price - avg) * q - fee;
-      const toKrw = t.market === "US" ? (t.fx ?? currentFx) : 1;
-      realized.set(t.id, {
-        pnl,
-        pnlKrw: toKrw != null ? pnl * toKrw : null,
-        returnPct: avg ? (pnl / (avg * q)) * 100 : null,
-        avgPrice: avg,
-      });
+      const toKrw = us ? (t.fx ?? currentFx) : 1;
+      let pnlKrw: number | null = null;
+      let returnPct = avg ? (pnl / (avg * q)) * 100 : null;
+      if (toKrw != null) {
+        if (us && p.avgKrw != null) {
+          pnlKrw = (price * q - fee) * toKrw - p.avgKrw * q;
+          returnPct = p.avgKrw ? (pnlKrw / (p.avgKrw * q)) * 100 : returnPct;
+        } else pnlKrw = pnl * toKrw;
+      }
+      realized.set(t.id, { pnl, pnlKrw, returnPct, avgPrice: avg });
       const left = p.quantity - q;
-      positions.set(t.ticker, left < EPS ? { quantity: 0, avgPrice: null } : { quantity: left, avgPrice: p.avgPrice });
+      books.set(t.ticker, left < EPS ? { quantity: 0, avgPrice: null, avgKrw: null } : { ...p, quantity: left });
     } else {
       const cost = (p.avgPrice ?? 0) * p.quantity + price * q + fee;
       const quantity = p.quantity + q;
-      positions.set(t.ticker, { quantity, avgPrice: cost / quantity });
+      let avgKrw: number | null = null;
+      if (us) {
+        const buyFx = t.side === "buy" ? t.fx : null; // 기초 잔고는 매수 환율을 모름
+        const known = p.quantity < EPS || p.avgKrw != null;
+        if (buyFx && known) avgKrw = ((p.avgKrw ?? 0) * p.quantity + (price * q + fee) * buyFx) / quantity;
+      }
+      books.set(t.ticker, { quantity, avgPrice: cost / quantity, avgKrw });
     }
   }
+  const positions = new Map<string, Position>([...books].map(([k, b]) => [k, { quantity: b.quantity, avgPrice: b.avgPrice }]));
   return { positions, realized, error };
 }
 
