@@ -115,3 +115,32 @@ def collect() -> None:
         print(f"[해운 운임] {sid}: {len(pts)}개 {min(pts)} ~ {max(pts)} (최근 {pts[max(pts)]})")
     if failed:
         raise RuntimeError(f"해운 운임 실패: {', '.join(failed)}")
+
+
+def probe() -> None:
+    """시험용: 한국발 컨테이너(KCCI)·항공 운임 후보 출처 응답 확인."""
+    def show(label, url, method="GET", pats=(), n=1500, **kw):
+        try:
+            r = requests.request(method, url, headers=UA, timeout=40, **kw)
+            t = r.text
+            print(f"\n===== {label} {r.status_code} {len(t)}자 {r.headers.get('content-type')}")
+            print(t[:n])
+            for p in pats:
+                for m in list(re.finditer(p, t, re.I))[:15]:
+                    print(f"  [{p}] ...{t[max(0, m.start() - 200): m.end() + 300]!r}")
+        except Exception as e:
+            print(f"\n===== {label} 실패: {e}")
+
+    show("KOBC timeseries", "https://kobc.or.kr/ebz/shippinginfo/timeseries/gridList.do?mId=0304000000",
+         pats=(r"<form", r"\.do[\"'?]", r"ajax", r"<input[^>]*date", r"excel|download"), n=500)
+    show("KOBC kcci", "https://kobc.or.kr/ebz/shippinginfo/kcci/gridList.do?mId=0304000000", pats=(r"<form", r"ajax", r"\.do[\"'?]"), n=300)
+    show("sm sitemap", "https://stock-marketdata.com/sitemap.xml", pats=(r"[^<]*(air|fax|bai|kcci|tac)[^<]*",), n=300)
+    show("freightos FAX", "https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/",
+         pats=(r"https?://[^\"' ]*api[^\"' ]*", r"admin-ajax", r"FAX[A-Z0-9]{0,6}\"?\s*[:,]"), n=300)
+    show("fbx api FAX", "https://fbx.freightos.com/api/lane/FAX", n=800)
+    show("tacindex", "https://www.tacindex.com/", pats=(r"BAI0?0", r"api"), n=300)
+    show("baltic home", "https://www.balticexchange.com/en/index.html", pats=(r"BAI", r"indices"), n=300)
+    show("eastmoney 航空", EM, params={"reportName": "RPT_INDUSTRY_INDEX", "columns": "INDICATOR_ID,INDICATOR_NAME,REPORT_DATE,INDICATOR_VALUE",
+         "pageSize": "50", "filter": '(INDICATOR_NAME like "%航空%")', "source": "WEB", "client": "WEB"}, n=3000)
+    show("eastmoney 运价", EM, params={"reportName": "RPT_INDUSTRY_INDEX", "columns": "INDICATOR_ID,INDICATOR_NAME",
+         "pageSize": "100", "filter": '(INDICATOR_NAME like "%指数%")(REPORT_DATE>\'2026-12-01\')', "source": "WEB", "client": "WEB"}, n=6000)
