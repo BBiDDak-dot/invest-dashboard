@@ -3,12 +3,18 @@
 - 벌크·유조선(BDI·BCI·BDTI·BCTI): 东方财富(Eastmoney) 데이터센터 RPT_INDUSTRY_INDEX, 일별. 발틱거래소 공표값.
 - 컨테이너(SCFI·CCFI): 상하이해운거래소(SSE)는 이번 주·지난주 값만 줘서, 이력은 stock-marketdata.com 차트 페이지
   (Plotly 데이터가 HTML에 들어 있음)에서 받고 최신 주는 SSE 공식값으로 덮어씀. 주간(금요일).
+- 한국발 컨테이너(KCCI 종합·주요 항로): 한국해양진흥공사(KOBC) 시계열 화면(sDay·eDay POST, 2022-11-07~ 전체가 한 표로 옴). 매주 월요일 14시.
+- 항공(FAX): Freightos 항공 운임 지수 글로벌($/kg, 주간). 공개 화면 ajax가 최근 7주만 줘서 매번 받아 쌓음(지우지 않음).
+  항로별 FAX(중국→북미 등)는 공개값이 2026-08에서 멈춰 안 씀.
+- 항공(장기): 미 노동통계국 아시아발 미국행 항공화물 가격지수(FRED IC1312, 월간, 2000=100).
 신조선가 지수(Clarksons)는 유료라 없음. Eastmoney의 중국 신조선가(CNTPI)는 2017년에 끊김.
+발틱 항공 운임 지수(BAI·TAC)는 유료라 없음.
 """
 
 import base64
 import datetime as dt
 import json
+import os
 import re
 import struct
 
@@ -32,11 +38,22 @@ CONTAINER = [
     ("SHIP:SCFI", "commodity-container-scfi-index", "scfi", "SCFI (상하이 컨테이너 운임지수)"),
     ("SHIP:CCFI", "commodity-container-ccfi-index", "ccfi", "CCFI (중국 컨테이너 운임지수)"),
 ]
-SERIES_IDS = [s for s, *_ in BALTIC] + [s for s, *_ in CONTAINER]
+# (series_id, KOBC 표 칸 이름, 이름). 표 칸 순서: Date, KCCI, KUWI, KUEI, KNEI, KMDI, KMEI, KAUI, KLEI, KLWI, KSAI, KWAI, KCI, KJI, KSEI
+KOBC = "https://kobc.or.kr/ebz/shippinginfo/timeseries/gridList.do?mId=0304000000"
+KOBC_COLS = ["KCCI", "KUWI", "KUEI", "KNEI", "KMDI", "KMEI", "KAUI", "KLEI", "KLWI", "KSAI", "KWAI", "KCI", "KJI", "KSEI"]
+KOREA = [
+    ("SHIP:KCCI", "KCCI", "KCCI (한국발 컨테이너 운임지수)"),
+    ("SHIP:KCCI_USW", "KUWI", "KCCI 부산→미주 서안"),
+    ("SHIP:KCCI_NEU", "KNEI", "KCCI 부산→북유럽"),
+    ("SHIP:KCCI_SEA", "KSEI", "KCCI 부산→동남아"),
+]
+FAX = "SHIP:FAX"
+AIR_FRED = ("SHIP:AIR_ASIA_US", "IC1312", "아시아→미국 항공화물 가격지수 (BLS)")
+SERIES_IDS = [s for s, *_ in BALTIC] + [s for s, *_ in CONTAINER] + [s for s, *_ in KOREA] + [FAX, AIR_FRED[0]]
 
 
-def _save(series_id: str, name: str, source: str, points: dict[str, float]) -> None:
-    db.upsert("macro_series", [{"series_id": series_id, "source": source, "name": name, "unit": "pt", "country": "GLOBAL"}])
+def _save(series_id: str, name: str, source: str, points: dict[str, float], unit: str = "pt") -> None:
+    db.upsert("macro_series", [{"series_id": series_id, "source": source, "name": name, "unit": unit, "country": "GLOBAL"}])
     db.upsert("macro_observations", [{"series_id": series_id, "date": d, "value": round(v, 2)} for d, v in sorted(points.items())])
 
 
@@ -83,6 +100,45 @@ def _sse_latest(name: str) -> tuple[str, float]:
     return data["currentDate"], float(data["lineDataList"][0]["currentContent"])  # 첫 줄이 종합지수
 
 
+def _kobc() -> dict[str, dict[str, float]]:
+    """KOBC 시계열 표 전체 → {칸 이름: {날짜: 값}}."""
+    r = requests.post(KOBC, headers=UA, timeout=60, data={"sDay": "2022-11-01", "eDay": dt.date.today().isoformat()})
+    r.raise_for_status()
+    i = r.text.index('class="TbCommon"')
+    table = r.text[i: r.text.index("</table>", i)]
+    out: dict[str, dict[str, float]] = {c: {} for c in KOBC_COLS}
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S):
+        cells = [re.sub(r"<[^>]+>|\s+", "", c) for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S)]
+        if len(cells) != 1 + len(KOBC_COLS) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[0]):
+            continue  # 머리글 두 줄
+        for col, v in zip(KOBC_COLS, cells[1:]):
+            if v.replace(",", "").replace(".", "").isdigit():
+                out[col][cells[0]] = float(v.replace(",", ""))
+    return out
+
+
+def _fax() -> dict[str, float]:
+    """Freightos 화면이 쓰는 ajax(nonce는 페이지에서)로 FAX 글로벌 최근 7주."""
+    ses = requests.Session()
+    page = ses.get("https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/", headers=UA, timeout=40)
+    page.raise_for_status()
+    nonce = re.search(r'var freightos_ajax = \{[^}]*"nonce":"([^"]+)"', page.text).group(1)
+    r = ses.post("https://www.freightos.com/wp-admin/admin-ajax.php", headers={**UA, "Referer": page.url}, timeout=40,
+                 data={"action": "freightos_get_fax_global_data", "index": "FAX", "nonce": nonce})
+    r.raise_for_status()
+    js = r.json()
+    if not js.get("success"):
+        raise RuntimeError(f"응답 실패: {str(js)[:200]}")
+    return {x["indexDate"][:10]: float(x["value"]) for x in js["data"] if x.get("value") is not None}
+
+
+def _fred(sid: str) -> dict[str, float]:
+    r = requests.get("https://api.stlouisfed.org/fred/series/observations", timeout=30, params={
+        "series_id": sid, "api_key": os.environ["FRED_API_KEY"], "file_type": "json", "observation_start": SINCE.isoformat()})
+    r.raise_for_status()
+    return {o["date"]: float(o["value"]) for o in r.json()["observations"] if o["value"] != "."}
+
+
 def collect() -> None:
     failed = []
     for sid, iid, name in BALTIC:
@@ -113,39 +169,31 @@ def collect() -> None:
             continue
         _save(sid, name, "Shanghai Shipping Exchange", pts)
         print(f"[해운 운임] {sid}: {len(pts)}개 {min(pts)} ~ {max(pts)} (최근 {pts[max(pts)]})")
+    try:
+        kobc = _kobc()
+        for sid, col, name in KOREA:
+            pts = kobc[col]
+            if not pts:
+                raise RuntimeError(f"{col} 값 없음")
+            _save(sid, name, "한국해양진흥공사(KOBC)", pts)
+            print(f"[해운 운임] {sid}: {len(pts)}개 {min(pts)} ~ {max(pts)} (최근 {pts[max(pts)]})")
+    except Exception as e:
+        print(f"[해운 운임] KCCI 실패: {e}")
+        failed.append("KCCI")
+    try:
+        pts = _fax()
+        _save(FAX, "FAX (Freightos 항공 운임 지수, 글로벌)", "Freightos", pts, unit="$/kg")
+        print(f"[해운 운임] {FAX}: {len(pts)}개 {min(pts)} ~ {max(pts)} (최근 {pts[max(pts)]})")
+    except Exception as e:
+        print(f"[해운 운임] FAX 실패: {e}")
+        failed.append("FAX")
+    sid, fid, name = AIR_FRED
+    try:
+        pts = _fred(fid)
+        _save(sid, name, f"BLS (FRED {fid})", pts, unit="2000=100")
+        print(f"[해운 운임] {sid}: {len(pts)}개 {min(pts)} ~ {max(pts)} (최근 {pts[max(pts)]})")
+    except Exception as e:
+        print(f"[해운 운임] {fid} 실패: {e}")
+        failed.append(fid)
     if failed:
         raise RuntimeError(f"해운 운임 실패: {', '.join(failed)}")
-
-
-def probe() -> None:
-    """시험용: 한국발 컨테이너(KCCI)·항공 운임 후보 출처 응답 확인."""
-    def show(label, url, method="GET", pats=(), n=1500, **kw):
-        try:
-            r = requests.request(method, url, headers=UA, timeout=40, **kw)
-            t = r.text
-            print(f"\n===== {label} {r.status_code} {len(t)}자 {r.headers.get('content-type')}")
-            print(t[:n])
-            for p in pats:
-                for m in list(re.finditer(p, t, re.I))[:15]:
-                    print(f"  [{p}] ...{t[max(0, m.start() - 200): m.end() + 300]!r}")
-        except Exception as e:
-            print(f"\n===== {label} 실패: {e}")
-
-    ses = requests.Session()
-    for slug in ("fax-greater-china-asia-to-north-america", "fax-greater-china-asia-to-europe"):
-        try:
-            t = ses.get(f"https://www.freightos.com/enterprise/terminal/{slug}/", headers=UA, timeout=40).text
-            print(f"\n===== {slug}")
-            for m in list(re.finditer(r'data-fax[a-z-]*="[^"]*"|data-chart[a-z-]*="[^"]{0,200}', t))[:20]:
-                print("  attr", m.group(0))
-            for m in list(re.finditer(r"indexDate", t))[:3]:
-                print("  emb", repr(t[max(0, m.start() - 300): m.start() + 300]))
-            print("  개수 indexDate", t.count("indexDate"), "weightBreak", t.count("weightBreak"))
-            nonce = re.search(r'var freightos_ajax = \{[^}]*"nonce":"([^"]+)"', t).group(1)
-            o = re.search(r'data-fax-origins="([^"]*)"', t); d = re.search(r'data-fax-destinations="([^"]*)"', t)
-            if o and d:
-                r = ses.post("https://www.freightos.com/wp-admin/admin-ajax.php", headers={**UA, "Referer": "https://www.freightos.com/"}, timeout=40,
-                             data={"action": "freightos_get_fax_data", "origins": o.group(1), "destinations": d.group(1), "nonce": nonce})
-                print(f"  route {r.status_code} {len(r.text)}자 {r.text[:1500]}")
-        except Exception as e:
-            print(slug, "실패", e)

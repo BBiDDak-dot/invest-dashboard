@@ -101,6 +101,7 @@ const MONTHLY: Record<string, string> = {
   "FRED:CPILFESL": "CPI",
   "FRED:UNRATE": "JOBS",
   "FRED:PAYEMS": "JOBS",
+  "SHIP:AIR_ASIA_US": "BLS",
 };
 
 // 막대로 그리는 지표 (전월 대비 증감, EIA 분기 통과량). 세계 석유 공급량은 96~108 사이라 0부터 그리는 막대로는 변화가 안 보여 선으로
@@ -123,6 +124,7 @@ function dateLabel(seriesId: string, date?: string): string | undefined {
   const [y, m] = date.split("-").map(Number);
   const label = `${y}년 ${m}월분`;
   if (MONTHLY[seriesId] === "CPI") return `${label} · 다음 달 중순 발표`;
+  if (MONTHLY[seriesId] === "BLS") return `${label} · 수출입 물가 발표 때(다음 달 중순)`;
   if (MONTHLY[seriesId] === "JOBS") return `${label} · 고용보고서, 보통 다음 달 첫 금요일 발표`;
   const next = ismRelease(y, m + 1); // 다음 달분 발표일 (Date.UTC가 13월 이상은 다음 해로 넘김)
   return `${label} · 다음 발표 ${next.getUTCMonth() + 1}/${next.getUTCDate()}`;

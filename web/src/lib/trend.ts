@@ -65,6 +65,12 @@ const container: Meaning = {
   threshold: { pct: 10 },
 };
 
+const air: Meaning = {
+  up: "항공화물 수요 증가(반도체·전자상거래·AI 서버 급송) 또는 해운 차질로 항공 전환 → 항공사 화물 이익 증가, 화주 물류비 부담",
+  down: "급송 수요 둔화 또는 여객기 하부 화물칸 공급 증가 → 항공 화물 이익 감소. IT 수출 경기 둔화 신호일 수 있음",
+  threshold: { pct: 10 },
+};
+
 const tanker: Meaning = {
   up: "원유·석유제품 해상 물동량 증가 또는 운항 거리 증가(제재·우회) → 유조선사 유리, 정유사 원가 부담",
   down: "물동량 감소 또는 선박 공급 증가 → 유조선사 이익 둔화",
@@ -123,6 +129,12 @@ const MEANINGS: Record<string, Meaning> = {
   "SHIP:BCI": dryBulk,
   "SHIP:SCFI": container,
   "SHIP:CCFI": container,
+  "SHIP:KCCI": container,
+  "SHIP:KCCI_USW": container,
+  "SHIP:KCCI_NEU": container,
+  "SHIP:KCCI_SEA": container,
+  "SHIP:FAX": air,
+  "SHIP:AIR_ASIA_US": air,
   "SHIP:BDTI": tanker,
   "SHIP:BCTI": tanker,
   "HORMUZ:EIA_CRUDE": hormuz,

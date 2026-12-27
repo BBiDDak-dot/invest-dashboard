@@ -132,8 +132,16 @@ const MACRO_ORDER = [
   "SHIP:BCI",
   "SHIP:SCFI",
   "SHIP:CCFI",
+  // 한국발 컨테이너(KCCI): 종합 | 미주 서안, 북유럽 | 동남아
+  "SHIP:KCCI",
+  "SHIP:KCCI_USW",
+  "SHIP:KCCI_NEU",
+  "SHIP:KCCI_SEA",
   "SHIP:BDTI",
   "SHIP:BCTI",
+  // 항공 운임: Freightos 주간 | BLS 월간
+  "SHIP:FAX",
+  "SHIP:AIR_ASIA_US",
   // 호르무즈(EIA 분기): 원유 | 제품, LNG | 세계 석유 공급량
   "HORMUZ:EIA_CRUDE",
   "HORMUZ:EIA_PRODUCTS",
@@ -181,6 +189,8 @@ export const isOil = (id: string) => OIL_SERIES.includes(id);
 export const isCurve = (id: string) => id.startsWith("CURVE:");
 // 해운 운임 지수(BDI·SCFI 등). 에너지 탭에서 따로 보여줌
 export const isShip = (id: string) => id.startsWith("SHIP:");
+// 항공 운임(SHIP: 접두어를 같이 씀). 에너지 탭에선 해운과 다른 카드로
+export const isAirFreight = (id: string) => id === "SHIP:FAX" || id === "SHIP:AIR_ASIA_US";
 // 호르무즈 해협 통과량·세계 석유 공급(EIA STEO). 에너지 탭에서 따로 보여줌
 export const isHormuz = (id: string) => id.startsWith("HORMUZ:");
 // 나머지는 매크로 경제 지표

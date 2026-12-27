@@ -3,7 +3,7 @@ import { GasCharts } from "@/components/GasCharts";
 import { MacroGrid } from "@/components/MacroGrid";
 import { OilCurve } from "@/components/OilCurve";
 import { SetupNotice } from "@/components/SetupNotice";
-import { getGas, getMacro, isCurve, isHormuz, isOil, isShip } from "@/lib/queries";
+import { getGas, getMacro, isAirFreight, isCurve, isHormuz, isOil, isShip } from "@/lib/queries";
 
 export default async function EnergyPage() {
   const [rows, gas] = await Promise.all([getMacro(), getGas()]);
@@ -24,11 +24,19 @@ export default async function EnergyPage() {
         </p>
       </Card>
       <Card title="해운 운임 지수 (최근 3년)">
-        <MacroGrid rows={rows.filter((r) => isShip(r.series_id))} />
+        <MacroGrid rows={rows.filter((r) => isShip(r.series_id) && !isAirFreight(r.series_id))} />
         <p className="mt-3 text-xs text-zinc-400">
           BDI·BCI·BDTI·BCTI는 발틱거래소 일별 지수(동방재부 경유), SCFI·CCFI는 상하이해운거래소 주간 지수(매주 금요일). BDI는 철광석·석탄·곡물 같은 벌크선,
           BCI는 그중 가장 큰 케이프사이즈선(주로 철광석), SCFI는 상하이발 컨테이너 현물 운임, CCFI는 중국발 계약 운임까지 포함해 SCFI보다 느리게 움직임.
+          KCCI는 한국해양진흥공사가 매주 월요일 내는 부산발 13개 항로 컨테이너 운임(공표 운임 25%+화주 계약 운임 75%, 2022-11부터)으로, 한국 수출 기업이 실제로 내는 운임에 가까움.
           신조선가 지수(Clarksons)는 유료라 넣지 못함.
+        </p>
+      </Card>
+      <Card title="항공 운임 지수">
+        <MacroGrid rows={rows.filter((r) => isAirFreight(r.series_id))} />
+        <p className="mt-3 text-xs text-zinc-400">
+          FAX는 Freightos가 실제 예약 운임으로 매주 내는 글로벌 항공 운임(1kg당 달러). 공개 화면에 최근 7주만 나와서 2026-11부터 사이트가 매주 받아 쌓는 중.
+          긴 흐름은 미 노동통계국(BLS)의 아시아→미국 항공화물 가격지수(월간, 2000년=100)로 봄. 업계 대표 지수인 발틱 항공 운임 지수(BAI, TAC Index)는 유료라 넣지 못함.
         </p>
       </Card>
       <Card title="호르무즈 해협 통과량·세계 석유 공급">
