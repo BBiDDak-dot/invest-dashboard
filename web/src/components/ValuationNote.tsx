@@ -3,6 +3,11 @@ export function ValuationNote() {
   return (
     <div className="mt-3 space-y-1 text-xs text-zinc-400">
       <p>
+        버핏지수(주식시장 시가총액 ÷ 명목 GDP). 미국: Wilshire 5000 Full Cap 지수(1포인트 ≈ 시총 10억$) ÷ 명목 GDP(분기 연율), 최근 20년. 한국: KOSPI+KOSDAQ
+        상장 주식 시총 합 ÷ 명목 GDP 최근 4개 분기 합(한국은행, FRED 경유). 한국 과거 값은 종목별 수정주가 × 지금 주식 수로 거꾸로 계산한 근사치(10년, 상장폐지 종목
+        빠짐), 이제부터는 매일 실제 시총 합으로 쌓임. 날짜마다 그 분기 GDP(발표 전이면 가장 최근 분기)를 씀. 나라마다 평균 수준이 달라 자기 장기 평균과 비교해서 봄.
+      </p>
+      <p>
         12M Fwd(앞으로 12개월 예상 실적 기준). KOSPI·KOSDAQ: 공개 지수 값이 없어 직접 계산함. 시총 상위 KOSPI 200·KOSDAQ 150 종목 중 컨센서스가 있는
         종목의 12M Fwd EPS·BPS(와이즈리포트 올해·내년 추정치를 남은 기간 비율로 섞음)를 모아 시총 합 ÷ 예상 순이익 합(PER), 시총 합 ÷ 예상 자본 합(PBR).
         과거 컨센서스 이력은 무료 출처가 없어 2026-11부터 쌓임. S&P 500: FactSet Earnings Insight 주간 값. NASDAQ 100: WSJ(Birinyi Associates) 주간 추정
