@@ -134,6 +134,8 @@ export async function* answer(history: { role: "user" | "assistant"; content: st
       ...fallback,
       system,
       tools,
+      // 마지막 라운드는 도구를 못 부르게 해서 반드시 글로 답이 끝나게 함
+      ...(round === MAX_ROUNDS - 1 ? { tool_choice: { type: "none" as const } } : {}),
       messages,
     });
     const start = text.length;
@@ -181,8 +183,9 @@ export async function* answer(history: { role: "user" | "assistant"; content: st
         }
       }),
     );
-    messages.push({ role: "user", content: results });
-    if (round === MAX_ROUNDS - 2) messages.push({ role: "system", content: "조회는 여기까지 하고 지금까지 모은 데이터로 답을 마무리할 것." } as unknown as Anthropic.Beta.BetaMessageParam);
+    // 마지막 라운드 직전에는 마무리 지시를 도구 결과와 같은 user 메시지에 붙임 (API는 messages에 system 역할을 받지 않음)
+    const wrapUp: Anthropic.Beta.BetaTextBlockParam[] = round === MAX_ROUNDS - 2 ? [{ type: "text", text: "조회는 여기까지 하고 지금까지 모은 데이터로 답을 마무리할 것." }] : [];
+    messages.push({ role: "user", content: [...results, ...wrapUp] });
   }
   return { text: text.trim(), meta: { model, mode, tools: [...new Set(used)], usage } };
 }
