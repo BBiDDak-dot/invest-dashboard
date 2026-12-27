@@ -132,20 +132,19 @@ def probe() -> None:
             print(f"\n===== {label} 실패: {e}")
 
     try:
-        t = requests.get("https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/", headers=UA, timeout=40).text
-        i = t.find("Loading market data")
-        print("\n===== freightos 주변", repr(t[max(0, i - 1500): i + 1500]))
-        srcs = sorted(set(re.findall(r'src="([^"]+\.js[^"]*)"', t)))
-        print("JS", srcs)
-        for m in list(re.finditer(r"data-(index|lane|ticker|series|code)[a-z-]*=\"[^\"]*\"", t))[:20]:
+        ses = requests.Session()
+        t = ses.get("https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/", headers=UA, timeout=40).text
+        nonce = re.search(r'var freightos_ajax = \{[^}]*"nonce":"([^"]+)"', t).group(1)
+        print("nonce", nonce)
+        for m in list(re.finditer(r'data-(origin|destination|index|lane)[a-z-]*="[^"]*"', t))[:20]:
             print("  attr", m.group(0))
-        for src in srcs:
-            if not re.search(r"product-intro|terminal|fbx|fax|ticker", src, re.I):
-                continue
-            js = requests.get(src, headers=UA, timeout=40).text
-            urls = sorted(set(re.findall(r"https?://[A-Za-z0-9./_\-?=&{}$]+", js)))
-            print(" -", src, len(js), [u for u in urls if not u.startswith("http://www.w3")][:40])
-            for m in list(re.finditer(r"fetch\(|axios|\.ajax\(|/api/|wp-json", js))[:10]:
-                print("    ", repr(js[max(0, m.start() - 150): m.end() + 250]))
+        js = ses.get(re.search(r'src="([^"]+fr-product-intro/frontend\.js[^"]*)"', t).group(1), headers=UA, timeout=40).text
+        k = js.find("freightos_get_fax_data")
+        print("JS 앞", js[max(0, k - 2500): k])
+        for body in ({"action": "freightos_get_fax_global_data", "index": "FAX"}, {"action": "freightos_get_ticker_data"},
+                     {"action": "freightos_get_fax_data", "origins": "CN", "destinations": "NA"},
+                     {"action": "freightos_get_fbx_data", "index": "FBX"}):
+            r = ses.post("https://www.freightos.com/wp-admin/admin-ajax.php", headers={**UA, "Referer": "https://www.freightos.com/"}, timeout=40, data={**body, "nonce": nonce})
+            print(f"\n===== {body} {r.status_code} {len(r.text)}자\n{r.text[:2500]}\n... {r.text[-600:]}")
     except Exception as e:
         print("freightos 실패", e)
