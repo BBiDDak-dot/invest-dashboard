@@ -132,25 +132,15 @@ def probe() -> None:
             print(f"\n===== {label} 실패: {e}")
 
     try:
-        r = requests.post("https://kobc.or.kr/ebz/shippinginfo/timeseries/gridList.do?mId=0304000000", headers=UA, timeout=60,
-                          data={"sDay": "2022-11-01", "eDay": dt.date.today().isoformat()})
-        t = r.text
-        i = t.index('class="TbCommon"')
-        tb = t[i: t.index("</table>", i)]
-        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", tb, re.S)
-        print(f"\n===== KOBC POST {r.status_code} 표 {len(rows)}줄")
-        for row in rows[:4] + rows[-2:]:
-            print([re.sub(r"<[^>]+>|\s+", " ", c).strip() for c in re.findall(r"<t[hd][^>]*>(.*?)</t[hd]>", row, re.S)])
-    except Exception as e:
-        print("KOBC POST 실패", e)
-    try:
         t = requests.get("https://www.freightos.com/enterprise/terminal/fax-greater-china-asia-to-north-america/", headers=UA, timeout=40).text
         i = t.find("Loading market data")
         print("\n===== freightos 주변", repr(t[max(0, i - 1500): i + 1500]))
         srcs = sorted(set(re.findall(r'src="([^"]+\.js[^"]*)"', t)))
-        print("JS", [x for x in srcs if re.search(r"terminal|market|chart|fbx|fax|index|data", x, re.I)])
+        print("JS", srcs)
+        for m in list(re.finditer(r"data-(index|lane|ticker|series|code)[a-z-]*=\"[^\"]*\"", t))[:20]:
+            print("  attr", m.group(0))
         for src in srcs:
-            if not re.search(r"terminal|market|fbx|fax|chart", src, re.I):
+            if not re.search(r"product-intro|terminal|fbx|fax|ticker", src, re.I):
                 continue
             js = requests.get(src, headers=UA, timeout=40).text
             urls = sorted(set(re.findall(r"https?://[A-Za-z0-9./_\-?=&{}$]+", js)))
@@ -159,5 +149,3 @@ def probe() -> None:
                 print("    ", repr(js[max(0, m.start() - 150): m.end() + 250]))
     except Exception as e:
         print("freightos 실패", e)
-    show("eastmoney 목록", EM, params={"reportName": "RPT_INDUSTRY_INDEX", "columns": "INDICATOR_ID,INDICATOR_NAME",
-         "pageSize": "500", "filter": "(REPORT_DATE>'2026-12-10')", "source": "WEB", "client": "WEB"}, n=20000)
